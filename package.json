@@ -2,7 +2,7 @@
   "name": "com.pi.tasks",
   "version": "0.2.0",
   "private": true,
-  "description": "日程本 — 待办 / 日程 / 定时任务 / 每日记录。没有时间的是待办，有时间的是日程，有时间+重复+动作的是定时任务",
+  "description": "日程本 — 任务 / 待办 / 每日记录。到点提醒或让 agent 干活，每天写一条待办和一段工作记录",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-backend.mjs && node scripts/build-panel.mjs",

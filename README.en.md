@@ -4,7 +4,7 @@
 
 **Official PiWork plugin · Planner · `com.pi.tasks`**
 
-To-dos, calendar events, scheduled jobs, and daily notes on one timeline. An item with no time is a to-do; with a time it is an event; with a time, a repeat rule, and an action it is a scheduled job — the same thing in three shapes. Every item and every day note belongs to a workspace, or to **Global**; by default they land in the workspace of the current conversation, so the same “standup” in two projects is two unrelated items.
+Scheduled tasks, to-dos, and daily notes on one calendar. A scheduled task has a time, can repeat, remind you ahead of time, or hand a prompt to the agent at that moment. A to-do is what you want to get done today, with or without a date. A note is what you write about the day. Items and notes belong to a workspace, or to **Global**; by default they land in the workspace of the current conversation.
 
 ## The planner in PiWork
 
@@ -12,11 +12,13 @@ To-dos, calendar events, scheduled jobs, and daily notes on one timeline. An ite
 
 ## What it does
 
-- **Four views** — **Agenda** groups by today / tomorrow / this week / later / undated; **Calendar** shows the schedule as a month grid or week columns; **Review** is an automatic day summary plus the user's own writing; **History** shows scheduled-job firing history.
+- **Three things, one sheet** — **Tasks** remind you or prompt the agent at the due time; **To-dos** are what to get done today; **Notes** hold the day's work and reflections. Tap ＋ at the bottom right and choose one in the same sheet.
+- **The calendar is navigation** — day, month, and week layouts. Weeks start on Monday, every day carries its lunar date and festivals, and clicking a day opens that day's page with a mini month beside it. The month title opens a year/month picker.
+- **Find & activity** — the header magnifier or ⌘K: when empty it is a recent-activity feed mixing task runs, completed to-dos, and note updates, with missed firings pinned for a re-run; typing searches tasks, to-dos, notes, and run history, with 全部 / 任务 / 待办 / 记录 / 运行 filters.
 - **One item, three shapes** — an undated to-do can gain a time to become an event, then gain a repeat rule and an action to become a scheduled job, without being recreated.
 - **Repeat and reminders** — `daily` / `weekly` / `monthly` / `yearly`, or a raw RRULE (for example the last Friday of every month); notify a configurable number of minutes before.
 - **Let the agent act at the due time** — `onDue` holds a sentence for the agent (for example “summarize yesterday's commits”). If a window is open at that moment it enters the conversation; if not, the firing is recorded as undelivered and left for the user.
-- **Daily review** — the top half automatically lists what was planned, what was done, and what was missed that day; the bottom half is free text written by the user. When the user says “tidy up today”, the agent can `day_read` first and then `day_write`.
+- **Daily notes** — the day page shows what was written for that day, and you can page back through the calendar. When the user says “tidy up today”, the agent can `day_read` first and then `day_write`.
 - **Completion is per occurrence** — ticking off a repeating item affects only this occurrence; next week's is still open.
 - **Missed firings are not lost** — a firing whose moment passed while the app was closed is recorded as **missed** and listed next time, for the user to re-run if they want.
 

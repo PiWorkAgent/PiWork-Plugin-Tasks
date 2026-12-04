@@ -3362,7 +3362,7 @@ var require_rrule = __commonJS({
   }
 });
 
-// ../../packages/plugin-sdk/dist/index.js
+// node_modules/@pi/plugin-sdk/dist/index.js
 var CALL_TIMEOUT_MS = 3e4;
 var PROBE_TIMEOUT_MS = 1500;
 function hostPort() {
@@ -3390,7 +3390,6 @@ function plugin(handlers) {
   let seq = 0;
   const pending = /* @__PURE__ */ new Map();
   const mountWarned = /* @__PURE__ */ new Set();
-  let portClosed = false;
   let probeSeq = 0;
   const pendingProbes = /* @__PURE__ */ new Map();
   function routeFor(panelId, tabId) {
@@ -3470,6 +3469,11 @@ function plugin(handlers) {
     async setBadge(panelId, badge) {
       await ctx2.call("panel.setStatus", { panelId, badge: badge ?? "" }).catch(() => {
       });
+    },
+    messages: {
+      post: /* @__PURE__ */ __name((params) => ctx2.call("messages.post", params), "post"),
+      update: /* @__PURE__ */ __name((params) => ctx2.call("messages.update", params), "update"),
+      remove: /* @__PURE__ */ __name((params) => ctx2.call("messages.remove", params), "remove")
     },
     log: {
       info: /* @__PURE__ */ __name((m) => log("info", m), "info"),
@@ -3693,12 +3697,21 @@ function plugin(handlers) {
         }
         break;
       }
+      case "message-action": {
+        if (!handlers.onMessageAction) {
+          log("warn", `message action "${String(msg.eventId)}" on ${String(msg.messageId)} ignored \u2014 implement onMessageAction`);
+          break;
+        }
+        Promise.resolve().then(() => handlers.onMessageAction(msg.messageId ?? "", msg.eventId ?? "", msg.kind === "submit" ? "submit" : "click", msg.payload, ctx2, { sessionId: msg.sessionId })).catch((err) => {
+          log("error", `message action "${String(msg.eventId)}" handler threw: ${describe(err)}`);
+        });
+        break;
+      }
       case "ui-port": {
         const port = event.ports?.[0];
         if (!port)
           break;
         panelPort = port;
-        portClosed = false;
         port.on("message", (e) => {
           const pid = e.data?.panelId;
           if (pid) {
@@ -3722,8 +3735,6 @@ function plugin(handlers) {
             if (panelPort === port) {
               const last = [...panelPorts.values()].at(-1);
               panelPort = last ? [...last].at(-1) ?? null : null;
-              if (!panelPort)
-                portClosed = true;
             }
           });
         } catch {
@@ -8975,6 +8986,44 @@ function buildDayPage(items, runs, notes, completedAt, day) {
 }
 __name(buildDayPage, "buildDayPage");
 
+// src/core/activity.ts
+var MAX_ENTRIES = 300;
+function buildActivity(items, runs, notes, completedAt) {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const entries = [];
+  for (const run of runs) {
+    entries.push({ kind: "run", at: run.firedAt ?? run.dueAt, run });
+  }
+  for (const [key, at] of Object.entries(completedAt)) {
+    const sep = key.indexOf("|");
+    if (sep <= 0) continue;
+    const item = byId.get(key.slice(0, sep));
+    if (!item) continue;
+    entries.push({
+      kind: "completed",
+      at,
+      itemId: item.id,
+      title: item.title,
+      hasTime: Boolean(item.start),
+      allDay: Boolean(item.allDay)
+    });
+  }
+  for (const [day, scopes] of Object.entries(notes)) {
+    for (const [scope, note] of Object.entries(scopes)) {
+      if (!note.text.trim() || !note.updatedAt) continue;
+      entries.push({ kind: "note", at: note.updatedAt, day, scope, text: note.text });
+    }
+  }
+  entries.sort((a, b) => {
+    const ta = Date.parse(a.at);
+    const tb = Date.parse(b.at);
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta;
+    return a.at < b.at ? 1 : -1;
+  });
+  return entries.slice(0, MAX_ENTRIES);
+}
+__name(buildActivity, "buildActivity");
+
 // src/backend/index.ts
 var ctx;
 var STORAGE_KEY = "tasks";
@@ -8987,9 +9036,24 @@ async function load() {
   const saved = await ctx.call("storage.get", { key: STORAGE_KEY }).catch(() => void 0);
   const { state: next, changed } = migrateState(saved);
   state = next;
-  if (changed) await save();
+  const pruned = pruneCompletions();
+  if (changed || pruned) await save();
 }
 __name(load, "load");
+function pruneCompletions() {
+  const ids = new Set(state.items.map((item) => item.id));
+  let changed = false;
+  for (const key of Object.keys(state.completedAt)) {
+    const sep = key.indexOf("|");
+    const itemId = sep >= 0 ? key.slice(0, sep) : "";
+    if (!ids.has(itemId)) {
+      delete state.completedAt[key];
+      changed = true;
+    }
+  }
+  return changed;
+}
+__name(pruneCompletions, "pruneCompletions");
 async function save() {
   if (state.runs.length > MAX_RUNS) {
     state.runs = state.runs.slice(-MAX_RUNS);
@@ -9055,6 +9119,7 @@ function buildView(now2, truncated = []) {
     items: state.items.map((i) => toViewItem(i, now2)),
     workspaces: knownWorkspaces(),
     runs,
+    activity: buildActivity(state.items, state.runs, state.notes, state.completedAt),
     missed: runs.filter((r) => r.status === "missed" || r.status === "undelivered"),
     notes: state.notes,
     now: now2.toISOString(),
@@ -9503,6 +9568,7 @@ ${lines.join("\n")}`);
       const item = findByTitle(String(p.title ?? ""), itemsInScope(workspaceId, wantsAll(p.scope)), false);
       if (!item) throw new Error(`\u6CA1\u627E\u5230\u4E8B\u9879\uFF1A${p.title}${wantsAll(p.scope) ? "" : '\uFF08\u53EA\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u548C\u5168\u5C40\u91CC\u627E\uFF1B\u8981\u8DE8\u5DE5\u4F5C\u533A\u8BF7\u7528 scope: "all"\uFF09'}`);
       state.items = state.items.filter((i) => i.id !== item.id);
+      pruneCompletions();
       await save();
       render();
       return text(`\u5DF2\u5220\u9664\uFF1A${item.title}`);
@@ -9589,6 +9655,7 @@ ${text2}`;
     }
     case "item.remove": {
       state.items = state.items.filter((i) => i.id !== String(params?.id));
+      pruneCompletions();
       await save();
       render();
       return { ok: true };

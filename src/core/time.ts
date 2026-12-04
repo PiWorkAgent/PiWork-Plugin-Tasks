@@ -86,6 +86,8 @@ export function daysBetween(a: Date, b: Date): number {
 }
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+/** The long form used on a day heading: `星期日`. */
+const WEEKDAYS_LONG = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
 export function formatTime(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -99,6 +101,23 @@ export function formatDay(date: Date, now = new Date()): string {
 
 export function weekdayLabel(date: Date): string {
   return WEEKDAYS[date.getDay()]!;
+}
+
+export function weekdayLong(date: Date): string {
+  return WEEKDAYS_LONG[date.getDay()]!;
+}
+
+/**
+ * Local midnight on the Monday of the week containing `date`.
+ *
+ * Weeks start on Monday here, unlike `Date#getDay`: a Chinese calendar's week
+ * is 周一 … 周日, and a grid starting on Sunday puts the weekend in two
+ * different columns.
+ */
+export function startOfWeekMonday(date: Date): Date {
+  const d = dayStart(dayKey(date));
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
 }
 
 /**

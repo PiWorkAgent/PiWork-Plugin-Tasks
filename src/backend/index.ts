@@ -79,7 +79,26 @@ async function load(): Promise<void> {
   // user whose notes vanished.
   const { state: next, changed } = migrateState(saved);
   state = next;
-  if (changed) await save();
+  // A completion is keyed by item id; deleting an item used to leave its
+  // timestamps behind. They are invisible (the activity builder skips them),
+  // but they are still dead data and would grow the file forever.
+  const pruned = pruneCompletions();
+  if (changed || pruned) await save();
+}
+
+/** Drop completion timestamps for items that no longer exist. */
+function pruneCompletions(): boolean {
+  const ids = new Set(state.items.map((item) => item.id));
+  let changed = false;
+  for (const key of Object.keys(state.completedAt)) {
+    const sep = key.indexOf('|');
+    const itemId = sep >= 0 ? key.slice(0, sep) : '';
+    if (!ids.has(itemId)) {
+      delete state.completedAt[key];
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 async function save(): Promise<void> {
@@ -95,6 +114,7 @@ async function save(): Promise<void> {
 
 import type { AgendaGroup, MonthOccurrence, Views, ViewItem } from '../core/view.js';
 import { buildDayPage, type DayPage } from '../core/day.js';
+import { buildActivity } from '../core/activity.js';
 
 function groupOf(start: Date | undefined, now: Date): AgendaGroup {
   if (!start) return 'undated';
@@ -157,6 +177,7 @@ function buildView(now: Date, truncated: string[] = []): Views {
     items: state.items.map((i) => toViewItem(i, now)),
     workspaces: knownWorkspaces(),
     runs,
+    activity: buildActivity(state.items, state.runs, state.notes, state.completedAt),
     missed: runs.filter((r) => r.status === 'missed' || r.status === 'undelivered'),
     notes: state.notes,
     now: now.toISOString(),
@@ -783,6 +804,7 @@ async function onTool(
       const item = findByTitle(String(p.title ?? ''), itemsInScope(workspaceId, wantsAll(p.scope)), false);
       if (!item) throw new Error(`没找到事项：${p.title}${wantsAll(p.scope) ? '' : '（只在当前工作区和全局里找；要跨工作区请用 scope: "all"）'}`);
       state.items = state.items.filter((i) => i.id !== item.id);
+      pruneCompletions();
       await save();
       render();
       return text(`已删除：${item.title}`);
@@ -880,6 +902,7 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
 
     case 'item.remove': {
       state.items = state.items.filter((i) => i.id !== String(params?.id));
+      pruneCompletions();
       await save();
       render();
       return { ok: true };

@@ -7,6 +7,7 @@
  * bundle.
  */
 import type { DayNote, RunRecord, Trigger } from './types.js';
+import type { ActivityEntry } from './activity.js';
 
 export type AgendaGroup = 'overdue' | 'today' | 'tomorrow' | 'week' | 'later' | 'undated';
 
@@ -48,6 +49,11 @@ export interface Views {
   workspaces: string[];
   /** Newest first. */
   runs: RunRecord[];
+  /**
+   * The unified recent-activity feed (runs, completions, note updates).
+   * Built by the backend so the panel does not need the raw completion map.
+   */
+  activity: ActivityEntry[];
   /** Recorded as missed or undelivered — awaiting a decision. */
   missed: RunRecord[];
   /**
