@@ -13,12 +13,14 @@ Scheduled tasks, to-dos, and daily notes on one calendar. A scheduled task has a
 ## What it does
 
 - **Three things, one sheet** — **Tasks** remind you or prompt the agent at the due time; **To-dos** are what to get done today; **Notes** hold the day's work and reflections. Tap ＋ at the bottom right and choose one in the same sheet.
+- **Markdown details** — tasks and to-dos have Markdown details: headings, lists, `- [ ]` sub-items, links and code. When an agent trigger fires, the title and details are sent with the prompt.
 - **The calendar is navigation** — day, month, and week layouts. Weeks start on Monday, every day carries its lunar date and festivals, and clicking a day opens that day's page with a mini month beside it. The month title opens a year/month picker.
-- **Find & activity** — the header magnifier or ⌘K: when empty it is a recent-activity feed mixing task runs, completed to-dos, and note updates, with missed firings pinned for a re-run; typing searches tasks, to-dos, notes, and run history, with 全部 / 任务 / 待办 / 记录 / 运行 filters.
+- **Find & activity** — the header magnifier or ⌘K: when empty it is a recent-activity feed mixing task runs, completed to-dos, and note updates, with missed firings pinned for a re-run; typing searches tasks, to-dos, notes, and run history, with 全部 / 任务 / 待办 / 笔记 / 运行 filters.
 - **One item, three shapes** — an undated to-do can gain a time to become an event, then gain a repeat rule and an action to become a scheduled job, without being recreated.
-- **Repeat and reminders** — `daily` / `weekly` / `monthly` / `yearly`, or a raw RRULE (for example the last Friday of every month); notify a configurable number of minutes before.
+- **Repeat and reminders** — daily / weekly / monthly / yearly, hourly, or every N minutes, and a raw RRULE (for example the last Friday of every month); notify a configurable number of minutes before.
 - **Let the agent act at the due time** — `onDue` holds a sentence for the agent (for example “summarize yesterday's commits”). If a window is open at that moment it enters the conversation; if not, the firing is recorded as undelivered and left for the user.
 - **Daily notes** — the day page shows what was written for that day, and you can page back through the calendar. When the user says “tidy up today”, the agent can `day_read` first and then `day_write`.
+- **Light Markdown** — notes support headings, bold/italic, lists, task lists, links, quotes and code, with a toolbar, undo/redo (⌘/Ctrl+Z, ⌘/Ctrl+Shift+Z), insert-current-time and preview in the editor. The text is stored as-is; the agent reads and writes the same Markdown, and old notes need no migration.
 - **Completion is per occurrence** — ticking off a repeating item affects only this occurrence; next week's is still open.
 - **Missed firings are not lost** — a firing whose moment passed while the app was closed is recorded as **missed** and listed next time, for the user to re-run if they want.
 

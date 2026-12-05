@@ -377,7 +377,7 @@ function MiniMonth({
               {(count > 0 || note) && (
                 <span className="mini-marks">
                   {count > 0 && <span className="mini-dot" aria-label={`${count} 条事项`} />}
-                  {note && <span className="mini-note" aria-label="有记录" />}
+                  {note && <span className="mini-note" aria-label="有笔记" />}
                 </span>
               )}
             </button>

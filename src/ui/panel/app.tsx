@@ -1,7 +1,7 @@
 /**
  * The panel shell.
  *
- * There are no tabs: the panel opens on today, with 任务 / 待办 / 记录 on
+ * There are no tabs: the panel opens on today, with 任务 / 待办 / 笔记 on
  * the day page. The three things are created from one sheet opened by the ＋ at
  * the bottom right, so the user never has to choose a category before they can
  * start typing.
@@ -136,6 +136,18 @@ export function App({ sdk }: { sdk: PiSDK }) {
     [sdk, afterMutation],
   );
 
+  const runItemNow = useCallback(
+    async (id: string, triggerId?: string) => {
+      const result = await sdk.request<{ ok: boolean; status: string; detail?: string }>('item.run', {
+        id,
+        ...(triggerId ? { triggerId } : {}),
+      });
+      await afterMutation();
+      return result;
+    },
+    [sdk, afterMutation],
+  );
+
   const saveNote = useCallback(
     async (day: string, text: string, ws: string) => {
       await sdk.request('day.note.set', {
@@ -150,6 +162,24 @@ export function App({ sdk }: { sdk: PiSDK }) {
       setCursor(dayStart(day));
       setCalMode('day');
       await refresh();
+    },
+    [sdk, refresh],
+  );
+
+  /** A checkbox in the day view's rendered note: write the rewritten Markdown. */
+  const toggleNoteTask = useCallback(
+    async (day: string, workspaceId: string, text: string) => {
+      try {
+        await sdk.request('day.note.set', {
+          day,
+          text,
+          mode: 'replace',
+          ...(workspaceId ? { workspaceId } : {}),
+        });
+        await refresh();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     },
     [sdk, refresh],
   );
@@ -299,6 +329,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
             onToggle={(itemId, occurrenceKey) => void toggle(itemId, occurrenceKey)}
             onOpenItem={(item: ViewItem) => setComposer({ kind: 'item', item, day: selectedDay })}
             onEditNote={(day, ws) => setComposer({ kind: 'note', day, workspaceId: ws })}
+            onToggleNoteTask={(day, ws, text) => void toggleNoteTask(day, ws, text)}
           />
         ) : (
           <div className="empty">读取中…</div>
@@ -310,7 +341,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
           className="fab"
           onClick={() => setComposer({ kind: 'new', day: selectedDay })}
           aria-label="新建"
-          title="新建任务、待办或记录"
+          title="新建任务、待办或笔记"
         >
           <PlusIcon size={22} />
         </button>
@@ -326,6 +357,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
           onSaveItem={saveItem}
           onDeleteItem={deleteItem}
           onSaveNote={saveNote}
+          onRunNow={runItemNow}
         />
       )}
 

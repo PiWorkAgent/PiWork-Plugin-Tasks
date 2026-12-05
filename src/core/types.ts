@@ -109,7 +109,7 @@ export type RunStatus =
   /** The action itself threw — a notification that could not be shown, say. */
   | 'failed';
 
-/** One line in the run history shown by the panel's 记录 view. */
+/** One line in the run history shown by the panel's 查找 view. */
 export interface RunRecord {
   /** `${itemId}|${occurrenceKey}|${triggerId}` — also the idempotency key. */
   key: string;
@@ -131,10 +131,13 @@ export interface RunRecord {
 /**
  * What the user wrote about a day.
  *
- * One block of free text per day, and nothing else — no mood, no tags, no
+ * One block of Markdown text per day, and nothing else — no mood, no tags, no
  * rating. Those are the fields that turn a daily note into a form you stop
  * filling in; the whole reason this exists is that writing two lines has to be
  * effortless enough to survive a busy week.
+ *
+ * The text is stored exactly as typed (Markdown included). The panel renders
+ * it; `day_read` / `day_write` hand the raw text to and from the agent.
  */
 export interface DayNote {
   text: string;

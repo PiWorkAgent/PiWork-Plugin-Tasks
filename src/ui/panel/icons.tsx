@@ -149,6 +149,24 @@ export function CheckIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+export function EyeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z" {...stroke} />
+      <circle cx="12" cy="12" r="3" {...stroke} />
+    </Svg>
+  );
+}
+
+export function PencilIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" {...stroke} />
+      <path d="M13.5 6.5l3 3" {...stroke} />
+    </Svg>
+  );
+}
+
 export function SearchIcon({ size = 16 }: { size?: number }) {
   return (
     <Svg size={size}>

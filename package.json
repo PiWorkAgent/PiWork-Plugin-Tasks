@@ -1,8 +1,8 @@
 {
   "name": "com.pi.tasks",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "日程本 — 任务 / 待办 / 每日记录。到点提醒或让 agent 干活，每天写一条待办和一段工作记录",
+  "description": "日程本 — 任务 / 待办 / 每日笔记。到点提醒或让 agent 干活，每天写一条待办和一段 Markdown 笔记",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-backend.mjs && node scripts/build-panel.mjs",
@@ -16,6 +16,8 @@
   "dependencies": {
     "@pi/plugin-sdk": "npm:@weiqun789/plugin-sdk@^0.1.0",
     "chrono-node": "^2.10.1",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "rrule": "^2.8.1"
@@ -24,7 +26,8 @@
     "@types/node": "^26.6.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "adm-zip": "^0.6.1",
     "esbuild": "^0.24.0",
-    "adm-zip": "^0.6.1"
+    "typescript": "^5.9.3"
   }
 }

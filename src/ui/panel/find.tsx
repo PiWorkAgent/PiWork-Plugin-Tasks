@@ -12,6 +12,7 @@ import type { ActivityEntry } from '../../core/activity.js';
 import type { DayNote, RunRecord } from '../../core/types.js';
 import type { ViewItem, Views } from '../../core/view.js';
 import { addDays, dayKey, dayStart, formatDay, formatWhen, weekdayLabel, workspaceLabel } from '../../core/time.js';
+import { stripMarkdown } from '../../core/markdown.js';
 import { CheckIcon, CloseIcon, NoteIcon, SearchIcon } from './icons.js';
 
 type Filter = 'all' | 'task' | 'todo' | 'note' | 'run';
@@ -20,7 +21,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'all', label: '全部' },
   { id: 'task', label: '任务' },
   { id: 'todo', label: '待办' },
-  { id: 'note', label: '记录' },
+  { id: 'note', label: '笔记' },
   { id: 'run', label: '运行' },
 ];
 
@@ -77,7 +78,7 @@ export function FindSheet({
     const hits = view.items.filter(
       (i) =>
         i.title.toLowerCase().includes(needle) ||
-        (i.note ?? '').toLowerCase().includes(needle) ||
+        stripMarkdown(i.note ?? '').toLowerCase().includes(needle) ||
         i.repeatLabel.toLowerCase().includes(needle),
     );
     hits.sort((a, b) => {
@@ -100,8 +101,9 @@ export function FindSheet({
       const dateText = `${day} ${formatDay(date)} ${weekdayLabel(date)}`.toLowerCase();
       const matchDate = dateText.includes(needle);
       for (const [scope, note] of Object.entries(scopes)) {
-        if (!note.text.trim()) continue;
-        if (matchDate || note.text.toLowerCase().includes(needle)) hits.push({ day, scope, note });
+        const plain = stripMarkdown(note.text);
+        if (!plain) continue;
+        if (matchDate || plain.toLowerCase().includes(needle)) hits.push({ day, scope, note });
       }
     }
     hits.sort((a, b) => (a.day < b.day ? 1 : -1));
@@ -164,12 +166,12 @@ export function FindSheet({
     filter === 'run'
       ? '还没有任务运行记录'
       : filter === 'note'
-        ? '还没有记录更新'
+        ? '还没有笔记更新'
         : filter === 'todo'
           ? '还没有待办完成'
           : filter === 'task'
             ? '还没有任务动态'
-            : '还没有动态。任务运行、待办完成和记录更新会出现在这里。';
+            : '还没有动态。任务运行、待办完成和笔记更新会出现在这里。';
 
   return (
     <div className="mask" onClick={onClose}>
@@ -196,7 +198,7 @@ export function FindSheet({
           <input
             autoFocus
             value={query}
-            placeholder="搜索任务、待办、记录…"
+            placeholder="搜索任务、待办、笔记…"
             aria-label="搜索"
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -259,7 +261,7 @@ export function FindSheet({
                 )}
                 {showNotes && noteHits.length > 0 && (
                   <div className="search-sec">
-                    <div className="search-sec-hd">记录 {noteHits.length}</div>
+                    <div className="search-sec-hd">笔记 {noteHits.length}</div>
                     {noteHits.map((hit) => (
                       <NoteHit
                         key={`${hit.day}|${hit.scope}`}
@@ -382,7 +384,9 @@ function ItemHit({
             ? ` · ${workspaceLabel(item.workspaceId)}`
             : ''}
         </span>
-        {item.note && <span className="search-snippet">{snippet(item.note, needle)}</span>}
+        {item.note && (
+          <span className="search-snippet">{snippet(stripMarkdown(item.note), needle)}</span>
+        )}
       </span>
     </button>
   );
@@ -402,13 +406,13 @@ function NoteHit({
   return (
     <button className="search-row" onClick={onOpen}>
       <span className="search-type" data-kind="note">
-        记录
+        笔记
       </span>
       <span className="search-main">
         <span className="search-title">
           {formatDay(dayStart(hit.day))} {weekdayLabel(dayStart(hit.day))}
         </span>
-        <span className="search-snippet">{snippet(hit.note.text, needle)}</span>
+        <span className="search-snippet">{snippet(stripMarkdown(hit.note.text), needle)}</span>
       </span>
       {hit.scope !== (currentWorkspaceId ?? '') && (
         <span className="search-scope">{hit.scope ? workspaceLabel(hit.scope) : '全局'}</span>
@@ -515,8 +519,8 @@ function ActivityRow({
         <NoteIcon />
       </span>
       <button className="find-main" onClick={() => onOpenNote(entry.day, entry.scope)}>
-        <span className="find-title">记录 · {formatDay(dayStart(entry.day))}</span>
-        <span className="find-snippet">{snippet(entry.text, needle)}</span>
+        <span className="find-title">笔记 · {formatDay(dayStart(entry.day))}</span>
+        <span className="find-snippet">{snippet(stripMarkdown(entry.text), needle)}</span>
         {entry.scope !== (currentWorkspaceId ?? '') && (
           <span className="find-meta">{entry.scope ? workspaceLabel(entry.scope) : '全局'}</span>
         )}

@@ -2,7 +2,7 @@
  * The day page: the three things the planner is actually for.
  *
  * One day, three blocks — 任务 (things with a time), 待办 (things for the
- * day without a time), and 记录 (what the user wrote). 逾期 and 未排期 are
+ * day without a time), and 笔记 (what the user wrote). 逾期 and 未排期 are
  * quiet safety nets, shown only when something is actually in them: an item
  * must never become invisible just because it fell off the calendar.
  */
@@ -11,6 +11,8 @@ import type { MonthOccurrence, ViewItem } from '../../core/view.js';
 import type { DayNote } from '../../core/types.js';
 import { dayKey, dayStart, formatDay, formatTime, weekdayLong, workspaceLabel } from '../../core/time.js';
 import { Chevron, NoteIcon, SparkIcon } from './icons.js';
+import { Markdown } from './markdown.js';
+import { stripMarkdown } from '../../core/markdown.js';
 
 export function DayDashboard({
   day,
@@ -21,6 +23,7 @@ export function DayDashboard({
   onToggle,
   onOpenItem,
   onEditNote,
+  onToggleNoteTask,
 }: {
   day: string;
   byDay: Record<string, MonthOccurrence[]> | null;
@@ -30,6 +33,7 @@ export function DayDashboard({
   onToggle: (itemId: string, occurrenceKey: string) => void;
   onOpenItem: (item: ViewItem) => void;
   onEditNote: (day: string, workspaceId: string) => void;
+  onToggleNoteTask: (day: string, workspaceId: string, text: string) => void;
 }) {
   const date = dayStart(day);
   const today = dayKey(new Date());
@@ -125,6 +129,7 @@ export function DayDashboard({
         primaryKey={primaryNoteKey}
         currentKey={currentKey}
         onEdit={(key) => onEditNote(day, key)}
+        onToggleTask={(key, text) => onToggleNoteTask(day, key, text)}
       />
 
       {undated.length > 0 && (
@@ -245,7 +250,9 @@ function ItemRow({
           {overdue && <span className="mini-badge overdue">逾期</span>}
           {overdue && <span className="evt-when">{item.whenLabel}</span>}
           {!overdue && item.rrule && <span className="mini-badge">↻ {item.repeatLabel}</span>}
-          {!overdue && item.note && <span className="evt-note">{item.note}</span>}
+          {!overdue && item.note && (
+            <span className="evt-note">{stripMarkdown(item.note)}</span>
+          )}
           {item.workspaceId && item.workspaceId !== currentWorkspaceId && (
             <span className="ws-badge">{workspaceLabel(item.workspaceId)}</span>
           )}
@@ -277,35 +284,53 @@ function RecordSection({
   primaryKey,
   currentKey,
   onEdit,
+  onToggleTask,
 }: {
   entries: Array<[string, DayNote]>;
   primaryKey: string;
   currentKey: string;
   onEdit: (key: string) => void;
+  onToggleTask: (key: string, text: string) => void;
 }) {
   return (
     <div className="agenda-sec record-sec">
       <div className="sec-hd">
-        <span>记录</span>
+        <span>笔记</span>
         {entries.length > 1 && <span className="sec-n">{entries.length}</span>}
         <span className="grow" />
-        <button className="icon-btn" onClick={() => onEdit(primaryKey)} title="编辑记录" aria-label="编辑记录">
+        <button className="icon-btn" onClick={() => onEdit(primaryKey)} title="编辑笔记" aria-label="编辑笔记">
           <NoteIcon />
         </button>
       </div>
       {entries.length === 0 ? (
         <button className="record-empty" onClick={() => onEdit(currentKey)}>
           <NoteIcon />
-          <span>写下今天的工作和感想</span>
+          <span>写下今天的笔记</span>
         </button>
       ) : (
         entries.map(([key, note]) => (
-          <button key={key} className="record-block" onClick={() => onEdit(key)}>
+          <div
+            key={key}
+            className="record-block"
+            onClick={(event) => {
+              // Links open externally via the host; checkboxes are display-only.
+              const target = event.target;
+              if (target instanceof Element && target.closest('a, input')) return;
+              // Selecting text to copy it is not a request to edit.
+              const selection = window.getSelection();
+              if (selection && selection.toString().trim()) return;
+              onEdit(key);
+            }}
+          >
             {(entries.length > 1 || key !== currentKey) && (
               <span className="record-scope">{key ? workspaceLabel(key) : '全局'}</span>
             )}
-            <span className="record-text">{note.text}</span>
-          </button>
+            <Markdown
+              text={note.text}
+              className="record-text"
+              onTaskToggle={(next) => onToggleTask(key, next)}
+            />
+          </div>
         ))
       )}
     </div>

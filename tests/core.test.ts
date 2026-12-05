@@ -321,6 +321,37 @@ test('the repeat picker round-trips through the stored RRULE body', () => {
   assert.equal(describeRepeat(undefined), '不重复');
 });
 
+test('hourly and minute-interval rules round-trip through the picker', () => {
+  assert.equal(buildRRule({ kind: 'hourly', minute: 26 }), 'FREQ=HOURLY;BYMINUTE=26');
+  assert.deepEqual(parseRepeat('FREQ=HOURLY;BYMINUTE=26'), { kind: 'hourly', minute: 26 });
+  assert.equal(describeRepeat('FREQ=HOURLY;BYMINUTE=26'), '每小时 26 分');
+
+  assert.equal(buildRRule({ kind: 'minutely', interval: 30 }), 'FREQ=MINUTELY;INTERVAL=30');
+  assert.deepEqual(parseRepeat('FREQ=MINUTELY;INTERVAL=30'), { kind: 'minutely', interval: 30 });
+  assert.equal(describeRepeat('FREQ=MINUTELY;INTERVAL=30'), '每隔 30 分钟');
+
+  // Bare bodies are still editable; the picker fills in the implied default.
+  assert.equal(buildRRule({ kind: 'hourly' }), 'FREQ=HOURLY');
+  assert.deepEqual(parseRepeat('FREQ=HOURLY'), { kind: 'hourly', minute: 0 });
+  assert.deepEqual(parseRepeat('FREQ=MINUTELY'), { kind: 'minutely', interval: 1 });
+});
+
+test('hourly and minute-interval occurrences expand on the timeline', () => {
+  const base = { id: 'h', title: 'x', createdAt: '', completions: [], triggers: [] };
+
+  const hourly = { ...base, start: toLocalIso(at(2026, 12, 5, 9, 26)), rrule: 'FREQ=HOURLY;BYMINUTE=26' };
+  const hourlyTimes = expandOccurrences(hourly, at(2026, 12, 5, 9, 0), at(2026, 12, 5, 12, 0)).map(
+    (o) => `${o.at!.getHours()}:${String(o.at!.getMinutes()).padStart(2, '0')}`,
+  );
+  assert.deepEqual(hourlyTimes, ['9:26', '10:26', '11:26']);
+
+  const minutely = { ...base, id: 'm', start: toLocalIso(at(2026, 12, 5, 9, 0)), rrule: 'FREQ=MINUTELY;INTERVAL=30' };
+  const minutelyTimes = expandOccurrences(minutely, at(2026, 12, 5, 9, 0), at(2026, 12, 5, 10, 0)).map(
+    (o) => `${o.at!.getHours()}:${String(o.at!.getMinutes()).padStart(2, '0')}`,
+  );
+  assert.deepEqual(minutelyTimes, ['9:30', '10:00']);
+});
+
 test('a hand-written rule is preserved as custom rather than mangled', () => {
   const spec = parseRepeat('FREQ=MONTHLY;BYDAY=-1FR');
   assert.equal(spec.kind, 'custom');

@@ -284,6 +284,24 @@ check(
 const read = await callTool('day_read', { day: '2026-09-30' });
 check('day_read returns the note it was given', /全部重写/.test(read.content?.[0]?.text ?? ''));
 
+// Markdown is storage, not presentation: the backend must round-trip it raw.
+const markdown = '## 今天的重点\n\n- [ ] 写周报\n- [x] 修 bug\n\n**三件事**';
+await callTool('day_write', { day: '2026-10-02', text: markdown });
+check(
+  'day_write stores Markdown verbatim',
+  store.tasks.notes['2026-10-02']?.['']?.text === markdown,
+  JSON.stringify(store.tasks.notes['2026-10-02']),
+);
+const markdownRead = await callTool('day_read', { day: '2026-10-02' });
+const markdownText = markdownRead.content?.[0]?.text ?? '';
+check(
+  'day_read returns Markdown unchanged',
+  markdownText.includes('## 今天的重点') &&
+    markdownText.includes('- [ ] 写周报') &&
+    markdownText.includes('**三件事**'),
+  markdownText,
+);
+
 const readRange = await callTool('day_read', { from: '2026-09-28', to: '2026-09-30' });
 check('day_read accepts a range in one call', /2026-09-30/.test(readRange.content?.[0]?.text ?? ''));
 
@@ -292,6 +310,52 @@ check('a backwards range is refused', Boolean(readBad.error), JSON.stringify(rea
 
 const readHuge = await callTool('day_read', { from: '2020-01-01', to: '2026-09-30' }).catch((e) => ({ error: e.message }));
 check('an unbounded range is refused instead of dumping years of text', /90/.test(readHuge.error ?? ''), readHuge.error);
+
+// ── immediate run from the edit sheet ──
+
+const agentItem = store.tasks.items.find((i) => i.title === '每日汇报');
+const immediate = await uiRequest('item.run', {
+  id: agentItem.id,
+  triggerId: agentItem.triggers[0].id,
+});
+check('item.run sends the saved agent prompt', sentToChat.includes('总结昨天的提交'), sentToChat);
+check(
+  'item.run records a manual run in the history',
+  store.tasks.runs.some(
+    (r) => r.itemId === agentItem.id && r.status === 'ok' && (r.detail ?? '').includes('手动立即执行'),
+  ),
+  store.tasks.runs,
+);
+check('item.run reports the delivery result', immediate?.ok === true && immediate?.status === 'ok', immediate);
+
+const noAgent = await uiRequest('item.run', {
+  id: store.tasks.items.find((i) => i.title === '交周报').id,
+}).catch((e) => ({ error: e.message }));
+check('item.run refuses an item with no agent action', Boolean(noAgent.error), noAgent);
+
+// Markdown details are part of the message the agent receives, not just a
+// field the UI stores.
+await callTool('item_add', {
+  title: '带详情的汇报',
+  when: '2026-09-28 09:10',
+  onDue: '按详情汇总',
+  note: '## 子事项\n- [ ] 收集数据\n- [ ] 写完初稿',
+});
+const detailedItem = store.tasks.items.find((i) => i.title === '带详情的汇报');
+const detailedRun = await uiRequest('item.run', {
+  id: detailedItem.id,
+  triggerId: detailedItem.triggers.find((t) => t.action.kind === 'agent').id,
+});
+const detailedMessage = sentToChat.at(-1) ?? '';
+check(
+  'item.run sends the Markdown details with the prompt',
+  detailedMessage.includes('【详情】') &&
+    detailedMessage.includes('- [ ] 收集数据') &&
+    detailedMessage.includes('按详情汇总'),
+  detailedMessage,
+);
+check('item.run with details reports ok', detailedRun?.ok === true, detailedRun);
+await callTool('item_remove', { title: '带详情的汇报' });
 
 // ── workspace attribution ──
 

@@ -50,7 +50,7 @@ class PanelErrorBoundary extends Component<{ children: ReactNode }, { error: Err
           重试
         </button>
         <div className="hint" style={{ marginTop: 8 }}>
-          数据没有丢——事项和记录都还在磁盘上。切到别的面板再回来通常也能恢复。
+          数据没有丢——事项和笔记都还在磁盘上。切到别的面板再回来通常也能恢复。
         </div>
       </div>
     );

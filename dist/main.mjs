@@ -8730,6 +8730,10 @@ function buildRRule(spec) {
       return "FREQ=MONTHLY";
     case "yearly":
       return "FREQ=YEARLY";
+    case "hourly":
+      return spec.minute === void 0 ? "FREQ=HOURLY" : `FREQ=HOURLY;BYMINUTE=${spec.minute}`;
+    case "minutely":
+      return `FREQ=MINUTELY;INTERVAL=${Math.max(1, Math.floor(spec.interval ?? 30))}`;
     case "custom":
       return spec.raw?.trim() || void 0;
     default:
@@ -8744,6 +8748,14 @@ function parseRepeat(rrule) {
   if (freq === "DAILY" && body === "FREQ=DAILY") return { kind: "daily" };
   if (freq === "MONTHLY" && body === "FREQ=MONTHLY") return { kind: "monthly" };
   if (freq === "YEARLY" && body === "FREQ=YEARLY") return { kind: "yearly" };
+  if (/^FREQ=HOURLY(?:;BYMINUTE=\d{1,2})?$/.test(body)) {
+    const minute = /BYMINUTE=(\d{1,2})/.exec(body)?.[1];
+    return { kind: "hourly", minute: minute === void 0 ? 0 : Number(minute) };
+  }
+  if (/^FREQ=MINUTELY(?:;INTERVAL=\d+)?$/.test(body)) {
+    const interval = /INTERVAL=(\d+)/.exec(body)?.[1];
+    return { kind: "minutely", interval: interval === void 0 ? 1 : Number(interval) };
+  }
   if (freq === "WEEKLY") {
     const byday = /BYDAY=([A-Z,]+)/.exec(body)?.[1];
     if (!byday) return { kind: "weekly", byDay: [] };
@@ -8766,11 +8778,80 @@ function describeRepeat(rrule) {
       return "\u6BCF\u6708";
     case "yearly":
       return "\u6BCF\u5E74";
+    case "hourly":
+      return spec.minute === void 0 ? "\u6BCF\u5C0F\u65F6" : `\u6BCF\u5C0F\u65F6 ${String(spec.minute).padStart(2, "0")} \u5206`;
+    case "minutely":
+      return `\u6BCF\u9694 ${spec.interval ?? 1} \u5206\u949F`;
     default:
       return spec.raw ?? "\u81EA\u5B9A\u4E49";
   }
 }
 __name(describeRepeat, "describeRepeat");
+
+// src/core/markdown.ts
+var ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  nbsp: " "
+};
+function decodeEntities(text2) {
+  return text2.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => ENTITIES[name] ?? "");
+}
+__name(decodeEntities, "decodeEntities");
+var TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+var TABLE_ROW = /^\s*\|.*\|\s*$/;
+function stripLine(line) {
+  if (/^\s*\[[^\]]+\]:\s*\S+/.test(line)) return null;
+  if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) return null;
+  if (TABLE_SEPARATOR.test(line)) return null;
+  if (TABLE_ROW.test(line)) {
+    return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim()).join(" ");
+  }
+  let out = line;
+  out = out.replace(/^\s{0,3}(?:>\s?)+/, "");
+  out = out.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/\s+#{1,6}\s*$/, "");
+  out = out.replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, "");
+  out = out.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
+  return out;
+}
+__name(stripLine, "stripLine");
+function stripMarkdown(input) {
+  if (!input) return "";
+  const lines = input.replace(/\r\n?/g, "\n").split("\n");
+  const kept = [];
+  let inFence = false;
+  for (const raw of lines) {
+    if (/^\s{0,3}(?:```|~~~)[\w#+.-]*\s*$/.test(raw)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      kept.push(raw);
+      continue;
+    }
+    const stripped = stripLine(raw);
+    if (stripped !== null) kept.push(stripped);
+  }
+  let text2 = kept.join(" ");
+  text2 = text2.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  text2 = text2.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  text2 = text2.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+  text2 = text2.replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1");
+  text2 = text2.replace(/`([^`]+)`/g, "$1");
+  text2 = text2.replace(/(\*\*\*|___)(.+?)\1/g, "$2");
+  text2 = text2.replace(/(\*\*|__)(.+?)\1/g, "$2");
+  text2 = text2.replace(/(?<![A-Za-z0-9*])\*([^*\n]+)\*(?![A-Za-z0-9*])/g, "$1");
+  text2 = text2.replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, "$1");
+  text2 = text2.replace(/~~(.+?)~~/g, "$1");
+  text2 = text2.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  text2 = text2.replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, "$1");
+  text2 = decodeEntities(text2);
+  return text2.replace(/\s+/g, " ").trim();
+}
+__name(stripMarkdown, "stripMarkdown");
 
 // src/core/triggers.ts
 var GRACE_MS = 2 * 6e4;
@@ -9224,13 +9305,31 @@ function record(run, status, firedAt, detail) {
   };
 }
 __name(record, "record");
+function agentMessage(item, prompt) {
+  const details = item.note?.trim();
+  if (!details) return prompt;
+  return `\u3010\u4EFB\u52A1\u3011${item.title}
+
+\u3010\u8BE6\u60C5\u3011
+${details}
+
+\u3010\u8981\u4F60\u505A\u7684\u4E8B\u3011
+${prompt}`;
+}
+__name(agentMessage, "agentMessage");
 async function perform(run) {
   const { trigger, item, fireAt: fireAt2 } = run;
   const now2 = /* @__PURE__ */ new Date();
   void ctx.call("panel.open", { panelId: "items", focus: false }).catch(() => void 0);
   if (trigger.action.kind === "notify") {
     const title = trigger.action.title || item.title;
-    const body = [formatWhen(fireAt2, now2, Boolean(item.allDay)), item.workspaceId ? workspaceLabel(item.workspaceId) : "", item.note].filter(Boolean).join(" \xB7 ");
+    const body = [
+      formatWhen(fireAt2, now2, Boolean(item.allDay)),
+      item.workspaceId ? workspaceLabel(item.workspaceId) : "",
+      // The notification is a one-line system surface; Markdown syntax there
+      // is noise, so flatten the details first.
+      item.note ? stripMarkdown(item.note) : ""
+    ].filter(Boolean).join(" \xB7 ");
     try {
       await ctx.call("notify.show", { title, body });
       state.runs.push(record(run, "ok", now2, "\u5DF2\u53D1\u9001\u7CFB\u7EDF\u901A\u77E5"));
@@ -9245,7 +9344,7 @@ async function perform(run) {
   }
   try {
     await ctx.call("chat.send", {
-      text: trigger.action.prompt,
+      text: agentMessage(item, trigger.action.prompt),
       ...item.workspaceId ? { workspaceId: item.workspaceId } : {}
     });
     state.runs.push(record(run, "ok", now2, "\u5DF2\u9001\u8FDB\u5BF9\u8BDD"));
@@ -9260,6 +9359,34 @@ function errMessage(err) {
   return err instanceof Error ? err.message : String(err);
 }
 __name(errMessage, "errMessage");
+async function runAgentNow(item, trigger) {
+  if (trigger.action.kind !== "agent") throw new Error("\u53EA\u6709\u300C\u8BA9 agent \u5E72\u6D3B\u300D\u53EF\u4EE5\u7ACB\u5373\u8FD0\u884C");
+  const now2 = /* @__PURE__ */ new Date();
+  const run = {
+    item,
+    occurrence: { itemId: item.id, key: toLocalIso(now2), at: now2 },
+    trigger,
+    fireAt: now2,
+    key: `${item.id}|manual|${now2.getTime()}`
+  };
+  try {
+    await ctx.call("chat.send", {
+      text: agentMessage(item, trigger.action.prompt),
+      ...item.workspaceId ? { workspaceId: item.workspaceId } : {}
+    });
+    state.runs.push(record(run, "ok", now2, "\u624B\u52A8\u7ACB\u5373\u6267\u884C \xB7 \u5DF2\u9001\u8FDB\u5BF9\u8BDD"));
+  } catch (err) {
+    state.runs.push(
+      record(run, "undelivered", void 0, `\u624B\u52A8\u7ACB\u5373\u6267\u884C \xB7 \u6CA1\u80FD\u9001\u8FDB\u5BF9\u8BDD\uFF08${errMessage(err)}\uFF09`)
+    );
+  }
+  await save();
+  render();
+  const saved = state.runs.find((r) => r.key === run.key);
+  if (!saved) throw new Error("\u6CA1\u6709\u751F\u6210\u8FD0\u884C\u8BB0\u5F55");
+  return saved;
+}
+__name(runAgentNow, "runAgentNow");
 async function rerun(key) {
   const existing = state.runs.find((r) => r.key === key);
   if (!existing) return;
@@ -9500,7 +9627,7 @@ ${body}`;
       await save();
       render();
       return text(
-        `\u5DF2\u5199\u5165 ${day} \u7684\u8BB0\u5F55${scopeKey ? `\uFF08${workspaceLabel(scopeKey)}\uFF09` : "\uFF08\u5168\u5C40\uFF09"}${mode === "replace" && existing.trim() ? "\uFF0C\u8986\u76D6\u4E86\u539F\u6765\u7684\u5185\u5BB9" : ""}\u3002
+        `\u5DF2\u5199\u5165 ${day} \u7684\u7B14\u8BB0${scopeKey ? `\uFF08${workspaceLabel(scopeKey)}\uFF09` : "\uFF08\u5168\u5C40\uFF09"}${mode === "replace" && existing.trim() ? "\uFF0C\u8986\u76D6\u4E86\u539F\u6765\u7684\u5185\u5BB9" : ""}\u3002
 \u73B0\u5728\u8FD9\u4E00\u5929\u662F\uFF1A
 ${next}`
       );
@@ -9668,6 +9795,20 @@ ${text2}`;
       await save();
       render();
       return { ok: true };
+    }
+    /**
+     * Execute one item's agent action now. Used by the edit sheet's
+     * 「立即运行」 button; the stored (saved) prompt is what runs.
+     */
+    case "item.run": {
+      const item = state.items.find((i) => i.id === String(params?.id));
+      if (!item) throw new Error("\u6CA1\u6709\u8FD9\u6761\u4E8B\u9879");
+      const triggerId = typeof params?.triggerId === "string" ? params.triggerId : void 0;
+      const trigger = triggerId ? item.triggers.find((t) => t.id === triggerId) : item.triggers.find((t) => t.action.kind === "agent" && t.enabled);
+      if (!trigger) throw new Error("\u8FD9\u6761\u4E8B\u9879\u6CA1\u6709\u53EF\u7ACB\u5373\u8FD0\u884C\u7684 agent \u52A8\u4F5C");
+      if (trigger.action.kind !== "agent") throw new Error("\u53EA\u6709\u300C\u8BA9 agent \u5E72\u6D3B\u300D\u53EF\u4EE5\u7ACB\u5373\u8FD0\u884C");
+      const saved = await runAgentNow(item, trigger);
+      return { ok: saved.status === "ok", status: saved.status, detail: saved.detail };
     }
     case "run.rerun":
       await rerun(String(params?.key));

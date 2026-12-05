@@ -120,12 +120,24 @@ export function alignStartToRule(item: Pick<Item, 'start' | 'rrule'>): string | 
 
 // ── repeat editing (the panel's picker) ──
 
-export type RepeatKind = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
+export type RepeatKind =
+  | 'none'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly'
+  | 'hourly'
+  | 'minutely'
+  | 'custom';
 
 export interface RepeatSpec {
   kind: RepeatKind;
   /** For `weekly`: which days, 0 = Sunday … 6 = Saturday. */
   byDay?: number[];
+  /** For `minutely`: run every N minutes. */
+  interval?: number;
+  /** For `hourly`: which minute of the hour, 0–59. */
+  minute?: number;
   /** For `custom`: the RRULE body verbatim. */
   raw?: string;
 }
@@ -147,6 +159,10 @@ export function buildRRule(spec: RepeatSpec): string | undefined {
       return 'FREQ=MONTHLY';
     case 'yearly':
       return 'FREQ=YEARLY';
+    case 'hourly':
+      return spec.minute === undefined ? 'FREQ=HOURLY' : `FREQ=HOURLY;BYMINUTE=${spec.minute}`;
+    case 'minutely':
+      return `FREQ=MINUTELY;INTERVAL=${Math.max(1, Math.floor(spec.interval ?? 30))}`;
     case 'custom':
       return spec.raw?.trim() || undefined;
     default:
@@ -162,6 +178,17 @@ export function parseRepeat(rrule: string | undefined): RepeatSpec {
   if (freq === 'DAILY' && body === 'FREQ=DAILY') return { kind: 'daily' };
   if (freq === 'MONTHLY' && body === 'FREQ=MONTHLY') return { kind: 'monthly' };
   if (freq === 'YEARLY' && body === 'FREQ=YEARLY') return { kind: 'yearly' };
+  // Hourly/minutely are only edited by the simple form when the body is one of
+  // the shapes that form writes; anything with extra parts stays `custom` so
+  // saving does not silently drop rules the picker cannot represent.
+  if (/^FREQ=HOURLY(?:;BYMINUTE=\d{1,2})?$/.test(body)) {
+    const minute = /BYMINUTE=(\d{1,2})/.exec(body)?.[1];
+    return { kind: 'hourly', minute: minute === undefined ? 0 : Number(minute) };
+  }
+  if (/^FREQ=MINUTELY(?:;INTERVAL=\d+)?$/.test(body)) {
+    const interval = /INTERVAL=(\d+)/.exec(body)?.[1];
+    return { kind: 'minutely', interval: interval === undefined ? 1 : Number(interval) };
+  }
   if (freq === 'WEEKLY') {
     const byday = /BYDAY=([A-Z,]+)/.exec(body)?.[1];
     if (!byday) return { kind: 'weekly', byDay: [] };
@@ -190,6 +217,12 @@ export function describeRepeat(rrule: string | undefined): string {
       return '每月';
     case 'yearly':
       return '每年';
+    case 'hourly':
+      return spec.minute === undefined
+        ? '每小时'
+        : `每小时 ${String(spec.minute).padStart(2, '0')} 分`;
+    case 'minutely':
+      return `每隔 ${spec.interval ?? 1} 分钟`;
     default:
       return spec.raw ?? '自定义';
   }

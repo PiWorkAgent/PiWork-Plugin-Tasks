@@ -11,13 +11,14 @@
  * What it cannot do is run while the app is closed, and it cannot reach a
  * conversation when the window is gone. Rather than paper over either, every
  * firing that cannot happen is *written down* — see `runMissed` and the
- * `ctx.panelAlive` check in `perform` — so the 记录 view can show what was
+ * `ctx.panelAlive` check in `perform` — so the 查找 view can show what was
  * skipped and offer to do it.
  */
 import { plugin, type PluginContext, type ToolResult } from '@pi/plugin-sdk';
 import type { DayNote, Item, RunRecord, RunStatus, TasksState, Trigger } from '../core/types.js';
 import { parseWhen, FREE_TEXT_HINT } from '../core/parse-when.js';
 import { buildRRule, describeRepeat, expandOccurrences, alignStartToRule } from '../core/recur.js';
+import { stripMarkdown } from '../core/markdown.js';
 import {
   dueRuns,
   nextTriggerAt,
@@ -330,6 +331,20 @@ function record(
   };
 }
 
+/**
+ * The text an agent trigger sends.
+ *
+ * The item's details are Markdown and may describe sub-items or context the
+ * agent cannot infer from the prompt alone. Include them in the same message:
+ * the agent should not have to guess which item fired and then call
+ * `item_list` to find out what it is about.
+ */
+function agentMessage(item: Item, prompt: string): string {
+  const details = item.note?.trim();
+  if (!details) return prompt;
+  return `【任务】${item.title}\n\n【详情】\n${details}\n\n【要你做的事】\n${prompt}`;
+}
+
 /** Carry out one firing and record what actually happened. */
 async function perform(run: DueRun): Promise<void> {
   const { trigger, item, fireAt } = run;
@@ -345,7 +360,13 @@ async function perform(run: DueRun): Promise<void> {
     // Name the project: a reminder with no context reads as noise, and with
     // several workspaces in play "站会" alone does not say which standup.
     const body =
-      [formatWhen(fireAt, now, Boolean(item.allDay)), item.workspaceId ? workspaceLabel(item.workspaceId) : '', item.note]
+      [
+        formatWhen(fireAt, now, Boolean(item.allDay)),
+        item.workspaceId ? workspaceLabel(item.workspaceId) : '',
+        // The notification is a one-line system surface; Markdown syntax there
+        // is noise, so flatten the details first.
+        item.note ? stripMarkdown(item.note) : '',
+      ]
         .filter(Boolean)
         .join(' · ');
     try {
@@ -375,7 +396,7 @@ async function perform(run: DueRun): Promise<void> {
     // project A would land in project B's conversation — the agent would then
     // write its follow-up into the wrong project.
     await ctx.call('chat.send', {
-      text: trigger.action.prompt,
+      text: agentMessage(item, trigger.action.prompt),
       ...(item.workspaceId ? { workspaceId: item.workspaceId } : {}),
     });
     state.runs.push(record(run, 'ok', now, '已送进对话'));
@@ -394,6 +415,48 @@ async function perform(run: DueRun): Promise<void> {
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Execute an item's agent action right now, from the edit sheet.
+ *
+ * This is deliberately not `perform`: a manual run is known to have a live
+ * panel (the button was just clicked in it), so the panelAlive probe is
+ * redundant. The send itself is still the authoritative test, and the result
+ * is recorded in the run log like any other firing — with a detail that marks
+ * it manual, so history does not confuse it with the scheduled occurrence.
+ *
+ * It does not touch `lastTickAt` or completion: the schedule keeps running.
+ */
+async function runAgentNow(item: Item, trigger: Trigger): Promise<RunRecord> {
+  if (trigger.action.kind !== 'agent') throw new Error('只有「让 agent 干活」可以立即运行');
+
+  const now = new Date();
+  const run: DueRun = {
+    item,
+    occurrence: { itemId: item.id, key: toLocalIso(now), at: now },
+    trigger,
+    fireAt: now,
+    key: `${item.id}|manual|${now.getTime()}`,
+  };
+
+  try {
+    await ctx.call('chat.send', {
+      text: agentMessage(item, trigger.action.prompt),
+      ...(item.workspaceId ? { workspaceId: item.workspaceId } : {}),
+    });
+    state.runs.push(record(run, 'ok', now, '手动立即执行 · 已送进对话'));
+  } catch (err) {
+    state.runs.push(
+      record(run, 'undelivered', undefined, `手动立即执行 · 没能送进对话（${errMessage(err)}）`),
+    );
+  }
+
+  await save();
+  render();
+  const saved = state.runs.find((r) => r.key === run.key);
+  if (!saved) throw new Error('没有生成运行记录');
+  return saved;
 }
 
 /** Re-run a firing the user asked for, ignoring the grace window. */
@@ -715,6 +778,7 @@ async function onTool(
       const mode = p.mode === 'replace' ? 'replace' : 'append';
       // One note per (day, workspace). Writing project B's day must not touch
       // project A's — they are different sentences about different work.
+      // `body` is Markdown and is stored verbatim; the panel renders it.
       const scopeKey = wantsGlobal(p.scope) ? '' : (workspaceId ?? '');
       const existing = state.notes[day]?.[scopeKey]?.text ?? '';
       const next = mode === 'replace' || !existing.trim() ? body : `${existing}\n\n${body}`;
@@ -726,7 +790,7 @@ async function onTool(
       render();
 
       return text(
-        `已写入 ${day} 的记录${scopeKey ? `（${workspaceLabel(scopeKey)}）` : '（全局）'}` +
+        `已写入 ${day} 的笔记${scopeKey ? `（${workspaceLabel(scopeKey)}）` : '（全局）'}` +
           `${mode === 'replace' && existing.trim() ? '，覆盖了原来的内容' : ''}。\n` +
           `现在这一天是：\n${next}`,
       );
@@ -916,6 +980,23 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
       await save();
       render();
       return { ok: true };
+    }
+
+    /**
+     * Execute one item's agent action now. Used by the edit sheet's
+     * 「立即运行」 button; the stored (saved) prompt is what runs.
+     */
+    case 'item.run': {
+      const item = state.items.find((i) => i.id === String(params?.id));
+      if (!item) throw new Error('没有这条事项');
+      const triggerId = typeof params?.triggerId === 'string' ? params.triggerId : undefined;
+      const trigger = triggerId
+        ? item.triggers.find((t) => t.id === triggerId)
+        : item.triggers.find((t) => t.action.kind === 'agent' && t.enabled);
+      if (!trigger) throw new Error('这条事项没有可立即运行的 agent 动作');
+      if (trigger.action.kind !== 'agent') throw new Error('只有「让 agent 干活」可以立即运行');
+      const saved = await runAgentNow(item, trigger);
+      return { ok: saved.status === 'ok', status: saved.status, detail: saved.detail };
     }
 
     case 'run.rerun':

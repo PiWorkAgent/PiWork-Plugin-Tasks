@@ -443,7 +443,7 @@ select { cursor: pointer; }
 }
 .record-block:hover { background: hsl(var(--accent, 221 19% 17%)); }
 .record-scope { display: block; font-size: 10.5px; color: hsl(var(--muted-foreground, 217 9% 59%)); margin-bottom: 3px; }
-.record-text { display: block; white-space: pre-wrap; word-break: break-word; }
+.record-text { display: block; word-break: break-word; }
 .record-empty {
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
   padding: 13px 12px; border-radius: 10px;
@@ -452,6 +452,60 @@ select { cursor: pointer; }
 }
 .record-empty:hover { background: hsl(var(--accent, 221 19% 17%)); }
 .record-empty svg { width: 16px; height: 16px; }
+
+/* ── rendered Markdown (day view + editor preview) ── */
+.md { word-break: break-word; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 8px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 {
+  margin: 14px 0 6px; font-weight: 650; line-height: 1.35;
+}
+.md h1 { font-size: 1.25em; }
+.md h2 { font-size: 1.15em; }
+.md h3 { font-size: 1.05em; }
+.md h4, .md h5, .md h6 { font-size: 1em; }
+.md ul, .md ol { margin: 4px 0 8px; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md li > p { margin: 0; }
+.md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -20px; }
+.md input[type="checkbox"] {
+  /* The panel's base rule gives every input width:100% for form rows; a
+     checkbox inside a list item must stay inline and small. */
+  width: auto; padding: 0; border: 0; background: none;
+  margin: 0 5px 0 0; vertical-align: -1px;
+  accent-color: hsl(var(--primary, 218 100% 65%));
+}
+.md input[type="checkbox"]:not(:disabled) { cursor: pointer; }
+.md blockquote {
+  margin: 8px 0; padding: 2px 0 2px 10px;
+  border-left: 2px solid hsl(var(--border, 218 14% 20%));
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em;
+  background: hsl(var(--muted, 222 16% 14%)); border-radius: 4px; padding: 1px 4px;
+}
+.md pre {
+  margin: 8px 0; padding: 10px 12px; border-radius: 8px;
+  background: hsl(var(--muted, 222 16% 14%)); overflow-x: auto;
+}
+.md pre code { background: none; padding: 0; }
+.md hr { margin: 12px 0; border: 0; border-top: 1px solid hsl(var(--border, 218 14% 20%)); }
+.md a {
+  color: hsl(var(--primary, 218 100% 65%));
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.md a:not([href]) { color: inherit; text-decoration: none; cursor: default; }
+.md del { color: hsl(var(--muted-foreground, 217 9% 59%)); }
+.md table {
+  display: block; overflow-x: auto; margin: 8px 0;
+  border-collapse: collapse; font-size: .95em;
+}
+.md th, .md td {
+  border: 1px solid hsl(var(--border, 218 14% 20%));
+  padding: 4px 8px; text-align: left;
+}
 
 /* A missed firing is the one thing that must not wait for a tab switch. */
 .miss-banner {
@@ -483,7 +537,7 @@ select { cursor: pointer; }
 
 /* ── the create/edit sheet ── */
 .sheet {
-  width: min(560px, 100%); max-height: min(88vh, 780px); overflow-y: auto;
+  width: min(560px, 100%); max-height: min(94vh, 940px); overflow-y: auto;
   background: hsl(var(--card, 222 15% 11%)); color: hsl(var(--card-foreground, 220 21% 92%));
   border: 1px solid hsl(var(--border, 218 14% 20%)); border-radius: 18px;
   padding: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, .28);
@@ -549,7 +603,137 @@ select { cursor: pointer; }
   background: transparent !important; padding: 0; font-size: 12.5px; line-height: 1.6;
 }
 .fld-col textarea:focus { outline: none; }
+/* The agent prompt is the field that carries a real instruction, so it gets
+   room to show several lines before it starts scrolling internally. */
+.fld-col textarea.sheet-agent-prompt {
+  min-height: clamp(120px, 18vh, 180px);
+  line-height: 1.65;
+}
 .sheet-chips { padding: 0 2px 8px; }
+
+/* ── 计划时间: pill controls + popovers ── */
+.sched { margin: 2px 0 10px; }
+.sched-title {
+  margin: 4px 2px 9px; font-size: 15px; font-weight: 650;
+  color: hsl(var(--foreground, 220 21% 92%)); letter-spacing: .2px;
+}
+.sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sched-picker { position: relative; }
+.sched-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: auto; height: 38px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid hsl(var(--border, 218 14% 20%));
+  background: hsl(var(--card, 222 15% 11%));
+  color: hsl(var(--foreground, 220 21% 92%));
+  font-size: 13px; line-height: 1; white-space: nowrap; cursor: pointer;
+}
+.sched-pill:hover { border-color: hsl(var(--muted-foreground, 217 9% 59%) / .55); }
+.sched-pill:focus-visible { outline: 1.5px solid hsl(var(--ring, 218 100% 65%) / .55); outline-offset: 1px; }
+.sched-pill:disabled { opacity: .55; cursor: not-allowed; }
+.field-picker { flex: 1 1 auto; min-width: 0; }
+.field-date {
+  width: 100%; min-width: 0; height: auto; min-height: 30px;
+  padding: 4px 10px; border-radius: 6px;
+  justify-content: flex-start; font-size: var(--fs-sm);
+}
+.sched-repeat, .sched-time { min-width: 106px; justify-content: space-between; }
+.sched-picker.sched-grow { flex: 1; min-width: 0; }
+.sched-picker.sched-grow .sched-time { width: 100%; }
+.sched-minute { min-width: 78px; justify-content: space-between; }
+.sched-date { min-width: 136px; justify-content: flex-start; font-variant-numeric: tabular-nums; }
+.sched-number {
+  width: 82px; min-width: 0; height: 38px; padding: 0 10px;
+  border-radius: 999px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.sched-inline-label { font-size: 13px; color: hsl(var(--foreground, 220 21% 92%)); }
+.sched-unit { font-size: 12px; color: hsl(var(--muted-foreground, 217 9% 59%)); }
+
+.sched-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  min-width: 180px; padding: 6px; border-radius: 14px;
+  background: hsl(var(--card, 222 15% 11%));
+  border: 1px solid hsl(var(--border, 218 14% 20%));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .2);
+}
+.sched-opt {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 8px 10px; border-radius: 9px; font-size: 13px; text-align: left;
+  color: hsl(var(--foreground, 220 21% 92%));
+}
+.sched-opt:hover { background: hsl(var(--accent, 221 19% 17%)); }
+.sched-opt[data-on="true"] { background: hsl(var(--accent, 221 19% 17%)); font-weight: 600; }
+.sched-opt svg, .sched-time-opt svg { flex-shrink: 0; color: hsl(var(--primary, 218 100% 65%)); }
+
+.time-menu {
+  left: auto; right: 0; display: flex; gap: 4px; width: 300px; padding: 10px;
+}
+.time-col { flex: 1; min-width: 0; }
+.time-col-hd {
+  padding: 2px 0 6px; text-align: center; font-size: 11.5px;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.time-list {
+  max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px;
+}
+.time-list::-webkit-scrollbar { width: 4px; }
+.time-list::-webkit-scrollbar-thumb {
+  background: hsl(var(--border, 218 14% 20%)); border-radius: 999px;
+}
+.sched-time-opt {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 9px; border-radius: 9px; font-size: 13px;
+  font-variant-numeric: tabular-nums; color: hsl(var(--foreground, 220 21% 92%));
+}
+.sched-time-opt:hover { background: hsl(var(--accent, 221 19% 17%)); }
+.sched-time-opt[data-on="true"] { background: hsl(var(--accent, 221 19% 17%)); }
+.minute-menu { width: 120px; padding: 8px; }
+.minute-menu .time-list { max-height: 280px; }
+
+/* ── date calendar popover ── */
+.date-menu { width: 300px; padding: 12px; border-radius: 16px; }
+.date-hd {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 6px;
+}
+.date-title { font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+.date-nav {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 8px;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.date-nav:hover {
+  background: hsl(var(--accent, 221 19% 17%));
+  color: hsl(var(--foreground, 220 21% 92%));
+}
+.date-week, .date-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.date-week { margin-bottom: 4px; }
+.date-dow {
+  padding: 4px 0; text-align: center; font-size: 11.5px;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.date-grid { gap: 2px; }
+.date-cell {
+  height: 34px; border-radius: 10px;
+  text-align: center; font-size: 13px; font-variant-numeric: tabular-nums;
+  color: hsl(var(--foreground, 220 21% 92%));
+}
+.date-cell:hover { background: hsl(var(--accent, 221 19% 17%)); }
+.date-cell[data-out="true"] { color: hsl(var(--muted-foreground, 217 9% 59%)); opacity: .5; }
+.date-cell[data-today="true"] { color: hsl(var(--primary, 218 100% 65%)); font-weight: 650; }
+.date-cell[data-sel="true"] {
+  background: hsl(var(--primary, 218 100% 65%));
+  color: hsl(var(--primary-foreground, 0 0% 100%));
+  font-weight: 650;
+}
+.date-cell[data-sel="true"]:hover { background: hsl(var(--primary, 218 100% 65%) / .88); }
+
+.fld-opt {
+  margin-left: 6px; font-size: 11px; font-weight: 400;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+
+/* 千问-style pill action buttons */
+.sheet-actions .btn { border-radius: 999px; padding: 7px 18px; }
 .sheet-raw {
   margin-bottom: 8px; font-size: 12px;
 }
@@ -559,6 +743,48 @@ select { cursor: pointer; }
   border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.7;
 }
 .sheet-note:focus { outline: 1.5px solid hsl(var(--ring, 218 100% 65%) / .5); }
+
+/* ── note editor toolbar + preview ── */
+/*
+ * The panel can be around 500px wide, so the formatting tools get a full row
+ * of their own and 编写/预览 sits on the next row, right-aligned. Letting the
+ * mode switch share row one pushed a single tool onto its own line instead.
+ */
+.md-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  margin: 0 0 8px;
+}
+.md-compact .sheet-note { min-height: 120px; }
+.md-compact .md-preview { min-height: 120px; max-height: 32vh; }
+.item-detail .md-editor { margin-top: 4px; }
+.md-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  flex: 1 1 auto; min-width: 0;
+}
+.md-mode-toggle { margin-left: auto; flex-shrink: 0; }
+.md-tool-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; height: 26px; padding: 0 6px; border-radius: 6px;
+  font-size: 12px; line-height: 1;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+  background: hsl(var(--muted, 222 16% 14%));
+}
+.md-tool-btn:hover {
+  color: hsl(var(--foreground, 220 21% 92%));
+  background: hsl(var(--accent, 221 19% 17%));
+}
+.md-tool-btn:disabled { opacity: .35; cursor: default; }
+.md-tool-btn:disabled:hover {
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+  background: hsl(var(--muted, 222 16% 14%));
+}
+.md-tool-sep { width: 1px; height: 16px; margin: 0 2px; background: hsl(var(--border, 218 14% 20%)); }
+.md-preview {
+  min-height: 190px; max-height: 46vh; overflow: auto;
+  padding: 12px; border-radius: 10px;
+  background: hsl(var(--muted, 222 16% 14%));
+  font-size: 13px; line-height: 1.7;
+}
 .sheet-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .sheet-actions .btn.primary { padding: 7px 16px; }
 .search-sheet { width: min(620px, 100%); }
@@ -651,7 +877,7 @@ select { cursor: pointer; }
 /* Narrow panel: chips become illegible long before the grid does. */
 @media (max-width: 640px) {
   .cal-split { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .mini { position: static; max-width: 380px; width: 100%; margin: 0 auto; }
+  .mini { position: static; max-width: none; width: 100%; margin: 0; }
   .cal-hd { gap: 6px; flex-wrap: wrap; }
 }
 @media (max-width: 560px) {
@@ -963,7 +1189,7 @@ body { font-size: var(--fs-body); }
 
 @media (max-width: 640px) {
   .cal-split { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .mini { position: static; max-width: 380px; width: 100%; margin: 0 auto; }
+  .mini { position: static; max-width: none; width: 100%; margin: 0; }
   .cal-hd { gap: 6px; flex-wrap: wrap; }
 }
 @media (max-width: 560px) {

@@ -1,8 +1,8 @@
 {
   "id": "com.pi.tasks",
   "name": "日程本",
-  "description": "官方插件:任务 / 待办 / 每日记录 —— 到点提醒或让 agent 干活,每天写一条待办和一段工作记录",
-  "version": "0.3.0",
+  "description": "官方插件:任务 / 待办 / 每日笔记 —— 到点提醒或让 agent 干活,每天写一条待办和一段 Markdown 笔记",
+  "version": "0.4.0",
   "apiVersion": 7,
   "engines": {
     "pi-desktop": ">=0.1.0"
@@ -43,11 +43,11 @@
             },
             "note": {
               "type": "string",
-              "description": "Optional details"
+              "description": "Optional Markdown details — headings, lists, task items (`- [ ]`), links and code. Use it for sub-items or context. When an agent trigger fires, the title and these details are included with the prompt."
             },
             "repeat": {
               "type": "string",
-              "description": "How it repeats: daily / weekly / monthly / yearly, or a raw RRULE body such as FREQ=WEEKLY;BYDAY=MO. Requires `when`."
+              "description": "How it repeats: daily / weekly / monthly / yearly, or a raw RRULE body such as FREQ=WEEKLY;BYDAY=MO. Hourly and minute-interval rules use raw bodies too: FREQ=HOURLY;BYMINUTE=26, FREQ=MINUTELY;INTERVAL=30. Requires `when`."
             },
             "remindBefore": {
               "type": "number",
@@ -55,7 +55,7 @@
             },
             "onDue": {
               "type": "string",
-              "description": "A message to send to you (the agent) at that moment — e.g. '总结昨天的提交'. Requires `when`. The user must confirm this, so only set it when they asked for it."
+              "description": "A message to send to you (the agent) at that moment — e.g. '总结昨天的提交'. Requires `when`. The item's Markdown details are sent alongside it. The user must confirm this, so only set it when they asked for it."
             },
             "scope": {
               "type": "string",
@@ -113,7 +113,7 @@
             },
             "note": {
               "type": "string",
-              "description": "New note"
+              "description": "New Markdown details (same format as item_add.note)"
             },
             "repeat": {
               "type": "string",
@@ -163,7 +163,7 @@
       },
       {
         "name": "day_read",
-        "description": "Read what happened on a day (or a range of days): what was completed, what was planned but not done, which scheduled firings were missed, and anything the user wrote themselves. Use it before writing a summary, and whenever the user asks what they did or what they wrote.",
+        "description": "Read what happened on a day (or a range of days): what was completed, what was planned but not done, which scheduled firings were missed, and anything the user wrote themselves. The user's daily note is Markdown and is returned verbatim. Use it before writing a summary, and whenever the user asks what they did or what they wrote.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -192,7 +192,7 @@
       },
       {
         "name": "day_write",
-        "description": "Write the user's own daily note — the free text shown on that day's page. Use it when the user asks you to write up or tidy their day (e.g. '把今天整理一下'). By default this APPENDS, so their own words are never lost; only pass mode='replace' when they explicitly ask you to rewrite the entry.",
+        "description": "Write the user's own daily note — the Markdown free text shown on that day's page. Use it when the user asks you to write up or tidy their day (e.g. '把今天整理一下'). Markdown is supported and stored verbatim; keep existing formatting intact. By default this APPENDS, so their own words are never lost; only pass mode='replace' when they explicitly ask you to rewrite the entry.",
         "inputSchema": {
           "type": "object",
           "properties": {
