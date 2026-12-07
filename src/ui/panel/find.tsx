@@ -57,6 +57,7 @@ export function FindSheet({
   onOpenItem,
   onOpenNote,
   onRerun,
+  onDismiss,
   onClearRuns,
 }: {
   view: Views;
@@ -65,6 +66,7 @@ export function FindSheet({
   onOpenItem: (item: ViewItem) => void;
   onOpenNote: (day: string, workspaceId: string) => void;
   onRerun: (key: string) => void;
+  onDismiss: (key: string) => void;
   onClearRuns: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -283,6 +285,7 @@ export function FindSheet({
                         now={now}
                         onOpen={itemLookup(view, run, onOpenItem)}
                         onRerun={isRerunnable(run) ? () => onRerun(run.key) : undefined}
+                        onDismiss={isRerunnable(run) ? () => onDismiss(run.key) : undefined}
                       />
                     ))}
                   </div>
@@ -301,6 +304,7 @@ export function FindSheet({
                       now={now}
                       onOpen={itemLookup(view, run, onOpenItem)}
                       onRerun={() => onRerun(run.key)}
+                      onDismiss={() => onDismiss(run.key)}
                     />
                   ))}
                 </div>
@@ -426,11 +430,13 @@ function RunRow({
   now,
   onOpen,
   onRerun,
+  onDismiss,
 }: {
   run: RunRecord;
   now: Date;
   onOpen?: () => void;
   onRerun?: () => void;
+  onDismiss?: () => void;
 }) {
   const when = run.firedAt
     ? `${formatWhen(new Date(run.firedAt), now)} 执行`
@@ -457,6 +463,11 @@ function RunRow({
       {onRerun && (
         <button className="btn tiny" onClick={onRerun}>
           补跑
+        </button>
+      )}
+      {onDismiss && (
+        <button className="btn tiny" onClick={onDismiss} title="忽略这条记录，不再补跑">
+          忽略
         </button>
       )}
     </div>

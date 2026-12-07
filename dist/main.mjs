@@ -9813,6 +9813,15 @@ ${text2}`;
     case "run.rerun":
       await rerun(String(params?.key));
       return { ok: true };
+    // Drop one run record without executing anything. This is the missed
+    // firing's 「忽略」: the user decided the occurrence is not worth catching
+    // up. Records are append-only, so removing this one is the only way the
+    // firing stops asking for a decision.
+    case "run.dismiss":
+      state.runs = state.runs.filter((r) => r.key !== String(params?.key));
+      await save();
+      render();
+      return { ok: true };
     case "run.clear":
       state.runs = [];
       await save();
