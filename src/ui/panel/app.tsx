@@ -27,9 +27,17 @@ function lastDayOf(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
 }
 
+interface RunNowResponse {
+  ok: boolean;
+  itemTitle: string;
+  results: Array<{ action: 'notify' | 'agent'; status: string; detail?: string }>;
+}
+
 export function App({ sdk }: { sdk: PiSDK }) {
   const [view, setView] = useState<Views | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** One-shot result of 「立即执行」, shown above the day page and self-clearing. */
+  const [flash, setFlash] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
   // Which workspace this panel serves. Null until the host says (or forever, in
   // a host that predates protocol 7) — then everything is simply global.
@@ -121,9 +129,10 @@ export function App({ sdk }: { sdk: PiSDK }) {
   }, [refresh, loadCalendar, calMode, calKey]);
 
   const saveItem = useCallback(
-    async (params: Record<string, unknown>) => {
-      await sdk.request('item.save', params);
+    async (params: Record<string, unknown>): Promise<string> => {
+      const res = await sdk.request<{ ok: boolean; id: string }>('item.save', params);
       await afterMutation();
+      return res.id;
     },
     [sdk, afterMutation],
   );
@@ -177,6 +186,40 @@ export function App({ sdk }: { sdk: PiSDK }) {
     },
     [sdk, refresh],
   );
+
+  /**
+   * 「立即执行」: the task's actions run now, its schedule stays as it is.
+   *
+   * A request failure (nothing to run, item gone) is rethrown so the composer
+   * can show it in place and stay open; an execution outcome — including a
+   * notification that could not be shown — is reported in the banner, because
+   * the sheet closes either way.
+   */
+  const runNow = useCallback(
+    async (id: string) => {
+      const res = await sdk.request<RunNowResponse>('run.now', { id });
+      await refresh();
+      if (res.ok) {
+        const what = res.results.map((r) => r.detail ?? '已完成').join('、');
+        setFlash({ tone: 'ok', text: `已立即执行「${res.itemTitle}」：${what}` });
+      } else {
+        const bad = res.results
+          .filter((r) => r.status !== 'ok')
+          .map((r) => r.detail ?? '没有完成')
+          .join('；');
+        setFlash({ tone: 'warn', text: `「${res.itemTitle}」没有执行成功：${bad}` });
+      }
+    },
+    [sdk, refresh],
+  );
+
+  // The banner is a one-shot receipt, not a notification the user has to
+  // dismiss; it goes away on its own unless they close it first.
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 6000);
+    return () => clearTimeout(timer);
+  }, [flash]);
 
   const clearRuns = useCallback(async () => {
     try {
@@ -253,6 +296,14 @@ export function App({ sdk }: { sdk: PiSDK }) {
   const missed = view?.missed.length ?? 0;
   const banner = (
     <>
+      {flash && (
+        <div className="flash" data-tone={flash.tone} role="status">
+          <span>{flash.text}</span>
+          <button className="flash-x" onClick={() => setFlash(null)} aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      )}
       {error && <div className="err">{error}</div>}
       {view?.truncated.length ? (
         <div className="warn">
@@ -326,6 +377,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
           onSaveItem={saveItem}
           onDeleteItem={deleteItem}
           onSaveNote={saveNote}
+          onRunNow={runNow}
         />
       )}
 

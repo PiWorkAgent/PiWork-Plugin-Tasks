@@ -18,6 +18,7 @@ Scheduled tasks, to-dos, and daily notes on one calendar. A scheduled task has a
 - **One item, three shapes** — an undated to-do can gain a time to become an event, then gain a repeat rule and an action to become a scheduled job, without being recreated.
 - **Repeat and reminders** — `daily` / `weekly` / `monthly` / `yearly`, or a raw RRULE (for example the last Friday of every month); notify a configurable number of minutes before.
 - **Let the agent act at the due time** — `onDue` holds a sentence for the agent (for example “summarize yesterday's commits”). If a window is open at that moment it enters the conversation; if not, the firing is recorded as undelivered and left for the user.
+- **Run now** — while editing a task, 「立即执行」 performs its actions once with the settings on screen (a notification, or the prompt into the conversation) and **does not move** the next scheduled firing. The outcome is shown at the top of the panel and in the run history.
 - **Daily notes** — the day page shows what was written for that day, and you can page back through the calendar. When the user says “tidy up today”, the agent can `day_read` first and then `day_write`.
 - **Completion is per occurrence** — ticking off a repeating item affects only this occurrence; next week's is still open.
 - **Missed firings are not lost** — a firing whose moment passed while the app was closed is recorded as **missed** and listed next time, for the user to re-run if they want.

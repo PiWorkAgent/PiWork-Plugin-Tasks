@@ -166,15 +166,18 @@ export function Composer({
   onSaveItem,
   onDeleteItem,
   onSaveNote,
+  onRunNow,
 }: {
   state: ComposerState;
   notes: Record<string, Record<string, DayNote>>;
   workspaces: string[];
   currentWorkspaceId: string | null;
   onClose: () => void;
-  onSaveItem: (params: Record<string, unknown>) => Promise<void>;
+  onSaveItem: (params: Record<string, unknown>) => Promise<string>;
   onDeleteItem?: (id: string) => Promise<void>;
   onSaveNote: (day: string, text: string, workspaceId: string) => Promise<void>;
+  /** Run a saved task's actions now, keeping its schedule — see 「立即执行」. */
+  onRunNow?: (id: string) => Promise<void>;
 }) {
   const item = state.kind === 'item' ? state.item : undefined;
   const [mode, setMode] = useState<Mode>(() => initialMode(state));
@@ -200,6 +203,9 @@ export function Composer({
   const [customReminder, setCustomReminder] = useState(
     () => draft.reminder !== null && !PRESET_VALUES.has(String(draft.reminder)),
   );
+  /** The agent prompt is the substance of a task; let it take the room it needs. */
+  const [agentExpanded, setAgentExpanded] = useState(false);
+  const agentRef = useRef<HTMLTextAreaElement | null>(null);
   const noteVisited = useRef(state.kind === 'note');
   const noteLoaded = useRef<string | null>(null);
 
@@ -235,6 +241,16 @@ export function Composer({
     setNoteText(notes[noteDay]?.[noteWorkspace]?.text ?? '');
   }, [mode, noteDay, noteWorkspace, notes]);
 
+  // Grow the agent box to fit what it holds. CSS caps the height (and lets it
+  // scroll) — an unbounded box would push 保存 off the sheet; 「展开」 lifts the
+  // cap for prompts long enough to need it.
+  useEffect(() => {
+    const el = agentRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft.agentPrompt, mode]);
+
   function switchMode(next: Mode): void {
     setError(null);
     if (next === 'note' && !noteVisited.current) {
@@ -251,6 +267,61 @@ export function Composer({
 
   const reminderValue =
     draft.reminder === null ? 'off' : customReminder ? 'custom' : String(draft.reminder);
+
+  /**
+   * Validate the task form and turn it into `item.save` params.
+   *
+   * Shared by 保存 and 立即执行: the latter saves first, so what runs is what
+   * the user is looking at, not the version stored before their last edits.
+   */
+  function taskParams(): Record<string, unknown> | null {
+    const title = draft.title.trim();
+    if (!title) {
+      setError('给这个任务起个名字吧');
+      return null;
+    }
+    const startDate = new Date(`${draft.date}T${draft.time || '00:00'}:00`);
+    if (Number.isNaN(startDate.getTime())) {
+      setError('日期或时间读不出来，检查一下');
+      return null;
+    }
+    if (rrule && !draft.time) {
+      setError('要重复就得先有时间');
+      return null;
+    }
+
+    const triggers: Trigger[] = [];
+    if (draft.reminder !== null) {
+      triggers.push({
+        id: draft.notifyId ?? newTriggerId(),
+        offsetMinutes: draft.reminder,
+        action: { kind: 'notify' },
+        enabled: true,
+      });
+    }
+    const prompt = draft.agentPrompt.trim();
+    if (prompt) {
+      triggers.push({
+        id: draft.agentId ?? newTriggerId(),
+        offsetMinutes: draft.agentOffset,
+        action: { kind: 'agent', prompt },
+        enabled: true,
+      });
+    }
+    triggers.push(...draft.extraTriggers);
+
+    return {
+      id: item?.id,
+      title,
+      // No `note` for tasks: the prompt is the one long field, and an omitted
+      // note keeps whatever a legacy task already stored instead of clearing it.
+      workspaceId: draft.workspaceId || null,
+      start: toLocalIso(startDate),
+      allDay: false,
+      rrule: rrule ?? null,
+      triggers,
+    };
+  }
 
   async function submit(): Promise<void> {
     setError(null);
@@ -279,48 +350,11 @@ export function Composer({
     }
 
     if (mode === 'task') {
-      const startDate = new Date(`${draft.date}T${draft.time || '00:00'}:00`);
-      if (Number.isNaN(startDate.getTime())) {
-        setError('日期或时间读不出来，检查一下');
-        return;
-      }
-      if (rrule && !draft.time) {
-        setError('要重复就得先有时间');
-        return;
-      }
-
-      const triggers: Trigger[] = [];
-      if (draft.reminder !== null) {
-        triggers.push({
-          id: draft.notifyId ?? newTriggerId(),
-          offsetMinutes: draft.reminder,
-          action: { kind: 'notify' },
-          enabled: true,
-        });
-      }
-      const prompt = draft.agentPrompt.trim();
-      if (prompt) {
-        triggers.push({
-          id: draft.agentId ?? newTriggerId(),
-          offsetMinutes: draft.agentOffset,
-          action: { kind: 'agent', prompt },
-          enabled: true,
-        });
-      }
-      triggers.push(...draft.extraTriggers);
-
+      const params = taskParams();
+      if (!params) return;
       setBusy(true);
       try {
-        await onSaveItem({
-          id: item?.id,
-          title,
-          note: draft.note.trim() || undefined,
-          workspaceId: draft.workspaceId || null,
-          start: toLocalIso(startDate),
-          allDay: false,
-          rrule: rrule ?? null,
-          triggers,
-        });
+        await onSaveItem(params);
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -356,6 +390,31 @@ export function Composer({
       setBusy(false);
     }
   }
+
+  /** Save what is on screen, then run the task's actions immediately. */
+  async function runNow(): Promise<void> {
+    if (!onRunNow) return;
+    setError(null);
+    const params = taskParams();
+    if (!params) return;
+    setBusy(true);
+    try {
+      const id = await onSaveItem(params);
+      await onRunNow(id);
+      // The result is reported in the panel's banner; staying in the sheet
+      // would hide it behind the sheet's own mask.
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canRunNow =
+    Boolean(onRunNow && item) &&
+    mode === 'task' &&
+    (draft.reminder !== null || draft.agentPrompt.trim() !== '' || draft.extraTriggers.length > 0);
 
   const sheetTitle = mode === 'note' ? '记录' : state.kind === 'item' ? '编辑' : '新建';
   const primaryLabel = busy
@@ -516,11 +575,21 @@ export function Composer({
               )}
             </FieldRow>
 
-            <div className="fld-col">
+            <div className="fld-col agent-box" data-expanded={agentExpanded}>
               <label>
                 <SparkIcon size={13} /> 到点让 agent 做什么
+                <span className="grow" />
+                <button
+                  type="button"
+                  className="agent-expand"
+                  onClick={() => setAgentExpanded((v) => !v)}
+                  title={agentExpanded ? '恢复默认高度' : '把这一块放大，方便读完整段话'}
+                >
+                  {agentExpanded ? '收起' : '展开'}
+                </button>
               </label>
               <textarea
+                ref={agentRef}
                 value={draft.agentPrompt}
                 aria-label="到点让 agent 做什么"
                 placeholder="例如：总结昨天的提交，或者提醒我写周报"
@@ -545,16 +614,6 @@ export function Composer({
                 ))}
               </select>
             </FieldRow>
-
-            <div className="fld-col">
-              <label>备注</label>
-              <textarea
-                value={draft.note}
-                aria-label="备注"
-                placeholder="可选"
-                onChange={(e) => set('note', e.target.value)}
-              />
-            </div>
           </>
         )}
 
@@ -661,6 +720,16 @@ export function Composer({
             取消
           </button>
           <span className="grow" />
+          {canRunNow && (
+            <button
+              className="btn"
+              disabled={busy}
+              title="按上面的设置立刻执行一次，不影响下次到点触发"
+              onClick={() => void runNow()}
+            >
+              立即执行
+            </button>
+          )}
           {item && onDeleteItem && mode !== 'note' && (
             <button className="btn danger" onClick={() => setConfirmDelete(true)}>
               删除

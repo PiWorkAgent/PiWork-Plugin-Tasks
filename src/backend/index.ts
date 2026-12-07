@@ -25,6 +25,7 @@ import {
   currentOccurrenceKey,
   completionKey,
   describeTrigger,
+  manualRun,
   type DueRun,
 } from '../core/triggers.js';
 import { emptyState, migrateState } from '../core/migrate.js';
@@ -420,6 +421,47 @@ async function rerun(key: string): Promise<void> {
   });
   await save();
   render();
+}
+
+interface RunNowResult {
+  action: 'notify' | 'agent';
+  status: RunStatus;
+  detail?: string;
+}
+
+/**
+ * Fire a task's actions right now (「立即执行」), leaving its schedule alone.
+ *
+ * Every enabled trigger runs, exactly as it would at the task's time — a
+ * reminder becomes a notification, an agent action lands in the conversation —
+ * and each firing is recorded like a scheduled one, so the history reads the
+ * same either way. The manual keys (`manualRun`) are outside the scheduled-key
+ * space, so the task still fires at its next occurrence.
+ */
+async function runNow(
+  itemId: string,
+): Promise<{ ok: boolean; itemTitle: string; results: RunNowResult[] }> {
+  const item = state.items.find((i) => i.id === itemId);
+  if (!item) throw new Error('没有这条事项');
+  const triggers = item.triggers.filter((t) => t.enabled);
+  if (triggers.length === 0) throw new Error('这个任务没有可执行的动作');
+
+  const now = new Date();
+  const results: RunNowResult[] = [];
+  for (const trigger of triggers) {
+    const run = manualRun(item, trigger, now);
+    if (!run) continue;
+    await perform(run);
+    // `perform` is the one writer of run records, so the outcome is read back
+    // from the history rather than guessed from the trigger kind.
+    const rec = state.runs.find((r) => r.key === run.key);
+    results.push({ action: trigger.action.kind, status: rec?.status ?? 'failed', detail: rec?.detail });
+  }
+  if (results.length === 0) throw new Error('这个任务没有可执行的动作');
+
+  await save();
+  render();
+  return { ok: results.every((r) => r.status === 'ok'), itemTitle: item.title, results };
 }
 
 // ── writing items ──
@@ -921,6 +963,10 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
     case 'run.rerun':
       await rerun(String(params?.key));
       return { ok: true };
+
+    /** 「立即执行」: perform the item's actions now, keep its schedule. */
+    case 'run.now':
+      return await runNow(String(params?.id));
 
     case 'run.clear':
       state.runs = [];

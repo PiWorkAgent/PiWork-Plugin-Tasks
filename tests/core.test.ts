@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { expandOccurrences, nextOccurrence, parseRepeat, buildRRule, describeRepeat, alignStartToRule } from '../src/core/recur.js';
-import { dueRuns, runKey, nextTriggerAt, nextFireAcrossItems, currentOccurrenceKey } from '../src/core/triggers.js';
+import { dueRuns, runKey, nextTriggerAt, nextFireAcrossItems, currentOccurrenceKey, manualRun } from '../src/core/triggers.js';
 import { parseWhen, normalizeRelative } from '../src/core/parse-when.js';
 import { toLocalIso, dayKey, dayStart, formatOffset } from '../src/core/time.js';
 import { buildDayPage, dayMark } from '../src/core/day.js';
@@ -169,6 +169,26 @@ test('the run key is stable across evaluations', () => {
   assert.equal(b.toFire.length, 1);
   assert.equal(a.toFire[0]!.key, b.toFire[0]!.key);
   assert.equal(a.toFire[0]!.key, runKey('i1', a.toFire[0]!.occurrence.key, 'tr1'));
+});
+
+test('a manual run fires now and leaves the scheduled firing intact', () => {
+  const it = item({ start: toLocalIso(at(2026, 9, 1, 9, 0)), triggers: [notify(0)] });
+  const now = at(2026, 9, 1, 8, 59);
+  const manual = manualRun(it, it.triggers[0]!, now)!;
+
+  assert.equal(manual.fireAt.getTime(), now.getTime());
+  assert.equal(manual.trigger.id, 'tr1');
+  // Its key lives outside the scheduled-key space, so it can never make the
+  // 09:00 firing look like it already ran.
+  assert.ok(manual.key.startsWith(`now:${now.toISOString()}:tr1:`));
+  assert.equal(manual.occurrence.key, currentOccurrenceKey(it, now));
+
+  const due = dueRuns([it], new Set([manual.key]), at(2026, 9, 1, 8, 50), at(2026, 9, 1, 9, 0), now);
+  assert.equal(due.toFire.length, 1);
+  assert.equal(due.toFire[0]!.key, runKey('i1', currentOccurrenceKey(it, now), 'tr1'));
+
+  // A thing with no time has nothing to run, even by hand.
+  assert.equal(manualRun(item({ triggers: [notify(0)] }), notify(0), now), null);
 });
 
 test('a completed occurrence does not fire its reminder', () => {

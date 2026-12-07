@@ -8788,6 +8788,17 @@ function fireAt(occurrence, trigger) {
   return new Date(occurrence.at.getTime() + trigger.offsetMinutes * 6e4);
 }
 __name(fireAt, "fireAt");
+function manualRun(item, trigger, now2) {
+  if (!item.start) return null;
+  return {
+    item,
+    occurrence: { itemId: item.id, key: currentOccurrenceKey(item, now2) },
+    trigger,
+    fireAt: now2,
+    key: `now:${now2.toISOString()}:${trigger.id}:${Math.random().toString(36).slice(2, 6)}`
+  };
+}
+__name(manualRun, "manualRun");
 function dueRuns(items, alreadyRun, from, to, now2 = to, graceMs = GRACE_MS) {
   const toFire = [];
   const missed = [];
@@ -9282,6 +9293,26 @@ async function rerun(key) {
   render();
 }
 __name(rerun, "rerun");
+async function runNow(itemId) {
+  const item = state.items.find((i) => i.id === itemId);
+  if (!item) throw new Error("\u6CA1\u6709\u8FD9\u6761\u4E8B\u9879");
+  const triggers = item.triggers.filter((t) => t.enabled);
+  if (triggers.length === 0) throw new Error("\u8FD9\u4E2A\u4EFB\u52A1\u6CA1\u6709\u53EF\u6267\u884C\u7684\u52A8\u4F5C");
+  const now2 = /* @__PURE__ */ new Date();
+  const results = [];
+  for (const trigger of triggers) {
+    const run = manualRun(item, trigger, now2);
+    if (!run) continue;
+    await perform(run);
+    const rec = state.runs.find((r) => r.key === run.key);
+    results.push({ action: trigger.action.kind, status: rec?.status ?? "failed", detail: rec?.detail });
+  }
+  if (results.length === 0) throw new Error("\u8FD9\u4E2A\u4EFB\u52A1\u6CA1\u6709\u53EF\u6267\u884C\u7684\u52A8\u4F5C");
+  await save();
+  render();
+  return { ok: results.every((r) => r.status === "ok"), itemTitle: item.title, results };
+}
+__name(runNow, "runNow");
 function newId(prefix) {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -9672,6 +9703,9 @@ ${text2}`;
     case "run.rerun":
       await rerun(String(params?.key));
       return { ok: true };
+    /** 「立即执行」: perform the item's actions now, keep its schedule. */
+    case "run.now":
+      return await runNow(String(params?.id));
     case "run.clear":
       state.runs = [];
       await save();

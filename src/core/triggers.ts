@@ -61,6 +61,26 @@ export function fireAt(occurrence: Occurrence, trigger: Pick<Trigger, 'offsetMin
   return new Date(occurrence.at.getTime() + trigger.offsetMinutes * 60_000);
 }
 
+/**
+ * A firing the user asked for right now (「立即执行」).
+ *
+ * It is a real firing — same `perform`, same run record — but its key is
+ * deliberately outside the `itemId|occurrenceKey|triggerId` space that
+ * `dueRuns` computes, so it can never mark a scheduled firing as already done:
+ * the task still fires at its next scheduled time. The occurrence is the one
+ * the task is currently on, which is what the run record should name.
+ */
+export function manualRun(item: Item, trigger: Trigger, now: Date): DueRun | null {
+  if (!item.start) return null;
+  return {
+    item,
+    occurrence: { itemId: item.id, key: currentOccurrenceKey(item, now) },
+    trigger,
+    fireAt: now,
+    key: `now:${now.toISOString()}:${trigger.id}:${Math.random().toString(36).slice(2, 6)}`,
+  };
+}
+
 export interface DueRun {
   item: Item;
   occurrence: Occurrence;

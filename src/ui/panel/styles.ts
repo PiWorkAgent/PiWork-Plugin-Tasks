@@ -549,6 +549,22 @@ select { cursor: pointer; }
   background: transparent !important; padding: 0; font-size: 12.5px; line-height: 1.6;
 }
 .fld-col textarea:focus { outline: none; }
+
+/* ── the agent prompt: the part of a task worth reading in full ── */
+.agent-box { border-left: 2px solid hsl(var(--primary, 218 100% 65%) / .55); }
+.agent-box textarea {
+  resize: none; overflow-y: auto;
+  max-height: min(34vh, 320px);
+}
+.agent-box[data-expanded="true"] textarea {
+  min-height: min(52vh, 440px);
+  max-height: min(62vh, 560px);
+}
+.agent-expand {
+  flex-shrink: 0; font-size: 11.5px; line-height: 1.4;
+  color: hsl(var(--primary, 218 100% 65%)); opacity: .85;
+}
+.agent-expand:hover { opacity: 1; text-decoration: underline; }
 .sheet-chips { padding: 0 2px 8px; }
 .sheet-raw {
   margin-bottom: 8px; font-size: 12px;
@@ -715,6 +731,23 @@ select { cursor: pointer; }
   border: 1px solid rgba(217,164,65,.3); border-radius: 6px;
   padding: 6px 9px; margin-bottom: 9px;
 }
+.flash {
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 12px; border-radius: 6px;
+  padding: 6px 9px; margin-bottom: 9px;
+}
+.flash[data-tone="ok"] {
+  color: #4caf6d; background: rgba(76,175,109,.1); border: 1px solid rgba(76,175,109,.32);
+}
+.flash[data-tone="warn"] {
+  color: #d9a441; background: rgba(217,164,65,.1); border: 1px solid rgba(217,164,65,.32);
+}
+.flash span { flex: 1; min-width: 0; }
+.flash-x {
+  flex-shrink: 0; border: 0; background: transparent; color: inherit;
+  opacity: .65; font-size: 14px; line-height: 1; padding: 0 2px; cursor: pointer;
+}
+.flash-x:hover { opacity: 1; }
 
 /* ── 回顾: one page per day ── */
 .day-col { margin-bottom: 14px; }
@@ -913,7 +946,7 @@ body { font-size: var(--fs-body); }
 .fab svg { width: clamp(22px, 2vw, 28px); height: clamp(22px, 2vw, 28px); }
 .empty { font-size: var(--fs-row); }
 .hint { font-size: var(--fs-sm); }
-.err, .warn { font-size: var(--fs-sm); }
+.err, .warn, .flash { font-size: var(--fs-sm); }
 .btn { font-size: clamp(12.5px, .3vw + 10.5px, 15px); padding: .4em .9em; }
 .btn.tiny { font-size: var(--fs-xs); padding: .15em .6em; }
 .chip { font-size: var(--fs-sm); padding: .25em .8em; }
@@ -932,6 +965,7 @@ body { font-size: var(--fs-body); }
 .fld-col { padding: clamp(9px, .9vw, 13px) clamp(11px, 1vw, 15px); }
 .fld-col > label { font-size: var(--fs-sm); }
 .fld-col textarea { font-size: var(--fs-sm); }
+.agent-expand { font-size: var(--fs-xs); }
 .sheet-note { font-size: var(--fs-row); min-height: clamp(190px, 22vh, 260px); padding: clamp(12px, 1.1vw, 16px); }
 .sheet-actions { gap: clamp(8px, .7vw, 12px); }
 
