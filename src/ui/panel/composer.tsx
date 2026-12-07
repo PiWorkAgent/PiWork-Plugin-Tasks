@@ -225,6 +225,9 @@ export function Composer({
   const [customReminder, setCustomReminder] = useState(
     () => draft.reminder !== null && !PRESET_VALUES.has(String(draft.reminder)),
   );
+  /** The agent prompt is the substance of a task; let it take the room it needs. */
+  const [agentExpanded, setAgentExpanded] = useState(false);
+  const agentRef = useRef<HTMLTextAreaElement | null>(null);
   const noteVisited = useRef(state.kind === 'note');
   const noteLoaded = useRef<string | null>(null);
 
@@ -309,6 +312,16 @@ export function Composer({
     noteLoaded.current = key;
     setNoteText(notes[noteDay]?.[noteWorkspace]?.text ?? '');
   }, [mode, noteDay, noteWorkspace, notes]);
+
+  // Grow the agent box to fit what it holds. CSS caps the height (and lets it
+  // scroll) — an unbounded box would push 保存 off the sheet; 「展开」 lifts the
+  // cap for prompts long enough to need it.
+  useEffect(() => {
+    const el = agentRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft.agentPrompt, mode]);
 
   function switchMode(next: Mode): void {
     setError(null);
@@ -595,12 +608,22 @@ export function Composer({
             )}
             {rrule && <div className="hint">当前：{describeRepeat(rrule)}</div>}
 
-            <div className="fld-col">
+            <div className="fld-col agent-box" data-expanded={agentExpanded}>
               <label>
                 <SparkIcon size={13} /> 让 agent 帮你做什么…
                 <span className="fld-opt">可选</span>
+                <span className="grow" />
+                <button
+                  type="button"
+                  className="agent-expand"
+                  onClick={() => setAgentExpanded((v) => !v)}
+                  title={agentExpanded ? '恢复默认高度' : '把这一块放大，方便读完整段话'}
+                >
+                  {agentExpanded ? '收起' : '展开'}
+                </button>
               </label>
               <textarea
+                ref={agentRef}
                 className="sheet-agent-prompt"
                 value={draft.agentPrompt}
                 aria-label="到点让 agent 做什么"

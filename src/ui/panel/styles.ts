@@ -608,7 +608,22 @@ select { cursor: pointer; }
 .fld-col textarea.sheet-agent-prompt {
   min-height: clamp(120px, 18vh, 180px);
   line-height: 1.65;
+  resize: none;
+  overflow-y: auto;
+  max-height: min(34vh, 320px);
 }
+/* The agent prompt is the substance of a task: mark it, and let 「展开」 lift
+   the height cap for prompts longer than the default. */
+.fld-col.agent-box { border-left: 2px solid hsl(var(--primary, 218 100% 65%) / .55); }
+.fld-col.agent-box[data-expanded="true"] textarea.sheet-agent-prompt {
+  min-height: min(52vh, 440px);
+  max-height: min(62vh, 560px);
+}
+.agent-expand {
+  flex-shrink: 0; font-size: 11.5px; line-height: 1.4;
+  color: hsl(var(--primary, 218 100% 65%)); opacity: .85;
+}
+.agent-expand:hover { opacity: 1; text-decoration: underline; }
 .sheet-chips { padding: 0 2px 8px; }
 
 /* ── 计划时间: pill controls + popovers ── */
@@ -1158,6 +1173,7 @@ body { font-size: var(--fs-body); }
 .fld-col { padding: clamp(9px, .9vw, 13px) clamp(11px, 1vw, 15px); }
 .fld-col > label { font-size: var(--fs-sm); }
 .fld-col textarea { font-size: var(--fs-sm); }
+.agent-expand { font-size: var(--fs-xs); }
 .sheet-note { font-size: var(--fs-row); min-height: clamp(190px, 22vh, 260px); padding: clamp(12px, 1.1vw, 16px); }
 .sheet-actions { gap: clamp(8px, .7vw, 12px); }
 
