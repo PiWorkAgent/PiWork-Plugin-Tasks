@@ -1,6 +1,6 @@
 {
   "name": "com.pi.tasks",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "日程本 — 任务 / 待办 / 每日记录。到点提醒或让 agent 干活，每天写一条待办和一段工作记录",
   "type": "module",
