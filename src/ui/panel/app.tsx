@@ -208,6 +208,18 @@ export function App({ sdk }: { sdk: PiSDK }) {
     [sdk, refresh],
   );
 
+  const dismissRun = useCallback(
+    async (key: string) => {
+      try {
+        await sdk.request('run.dismiss', { key });
+        await refresh();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [sdk, refresh],
+  );
+
   const clearRuns = useCallback(async () => {
     try {
       await sdk.request('run.clear', {});
@@ -375,6 +387,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
             setComposer({ kind: 'note', day, workspaceId: ws });
           }}
           onRerun={(key) => void rerun(key)}
+          onDismiss={(key) => void dismissRun(key)}
           onClearRuns={() => setConfirmClear(true)}
         />
       )}
