@@ -131,16 +131,22 @@ export interface RunRecord {
 /**
  * What the user wrote about a day.
  *
- * One block of Markdown text per day, and nothing else — no mood, no tags, no
- * rating. Those are the fields that turn a daily note into a form you stop
- * filling in; the whole reason this exists is that writing two lines has to be
- * effortless enough to survive a busy week.
+ * A day holds any number of these — each one a block of Markdown with its own
+ * identity, so a morning note and an evening note stay separate things rather
+ * than one text that keeps growing. They are still plain text: no mood, no
+ * tags, no rating. Those are the fields that turn a daily note into a form you
+ * stop filling in.
  *
  * The text is stored exactly as typed (Markdown included). The panel renders
  * it; `day_read` / `day_write` hand the raw text to and from the agent.
  */
 export interface DayNote {
+  id: string;
+  /** Absent = a global note (not part of any project). */
+  workspaceId?: string;
   text: string;
+  /** When the note was first written, local ISO. Orders the day's notes. */
+  createdAt: string;
   /** Last edit, local ISO. */
   updatedAt: string;
 }
@@ -155,13 +161,14 @@ export interface TasksState {
   items: Item[];
   runs: RunRecord[];
   /**
-   * Free text per day, per scope: `notes[YYYY-MM-DD][scopeKey]`.
+   * Notes per day, in the order they were written: `notes[YYYY-MM-DD]`.
    *
-   * Nested rather than `"${scopeKey}|${day}"` because a workspace id is a
-   * filesystem path and can contain any separator we might pick.
-   * `scopeKey` is `''` for global, otherwise the workspace id.
+   * A day is a list, not a map by scope, because the same project can write
+   * several notes in a day. Each entry carries its own `workspaceId` instead.
+   * Kept nested under the day rather than a flat list because every reader —
+   * the day page, search, `day_read` — asks "what was written that day".
    */
-  notes: Record<string, Record<string, DayNote>>;
+  notes: Record<string, DayNote[]>;
   /**
    * When each completion happened, keyed by `${itemId}|${occurrenceKey}`.
    *

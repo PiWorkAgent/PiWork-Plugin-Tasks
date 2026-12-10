@@ -19,7 +19,7 @@ import {
   startOfWeekMonday,
   weekdayLabel,
 } from '../../core/time.js';
-import { Chevron, PlusIcon, SearchIcon } from './icons.js';
+import { Chevron, ListIcon, PlusIcon, SearchIcon } from './icons.js';
 
 export type CalendarMode = 'day' | 'month' | 'week';
 
@@ -60,6 +60,8 @@ export function CalendarView({
   onJumpMonth,
   onOpenFind,
   missedCount,
+  backlogCount,
+  onOpenBacklog,
   banner,
   children,
 }: {
@@ -68,7 +70,7 @@ export function CalendarView({
   byDay: Record<string, MonthOccurrence[]> | null;
   cursor: Date;
   selectedDay: string;
-  notes: Record<string, Record<string, DayNote>>;
+  notes: Record<string, DayNote[]>;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -81,6 +83,9 @@ export function CalendarView({
   onJumpMonth: (year: number, month: number) => void;
   onOpenFind: () => void;
   missedCount: number;
+  /** Open undated items — the badge on the 未排期 entry. */
+  backlogCount: number;
+  onOpenBacklog: () => void;
   banner?: ReactNode;
   /** The day page, rendered in day mode. */
   children?: ReactNode;
@@ -101,7 +106,7 @@ export function CalendarView({
   }, [pickerOpen]);
 
   const hasNote = (day: string): boolean =>
-    Object.values(notes[day] ?? {}).some((note) => note.text.trim().length > 0);
+    (notes[day] ?? []).some((note) => note.text.trim().length > 0);
 
   const navLabel = mode === 'day' ? '前一天' : mode === 'week' ? '上一周' : '上个月';
   const navLabelNext = mode === 'day' ? '后一天' : mode === 'week' ? '下一周' : '下个月';
@@ -180,6 +185,17 @@ export function CalendarView({
             </button>
           ))}
         </div>
+        <button
+          className="icon-btn backlog-btn"
+          onClick={onOpenBacklog}
+          title={backlogCount > 0 ? `未排期（${backlogCount}）` : '未排期'}
+          aria-label="未排期"
+        >
+          <ListIcon />
+          {backlogCount > 0 && (
+            <span className="count-badge">{backlogCount > 99 ? '99+' : backlogCount}</span>
+          )}
+        </button>
         <button className="icon-btn find-btn" onClick={onOpenFind} title="查找（⌘K）" aria-label="查找">
           <SearchIcon />
           {missedCount > 0 && (

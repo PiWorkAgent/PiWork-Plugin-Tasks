@@ -2,15 +2,16 @@
  * The day page: the three things the planner is actually for.
  *
  * One day, three blocks — 任务 (things with a time), 待办 (things for the
- * day without a time), and 笔记 (what the user wrote). 逾期 and 未排期 are
- * quiet safety nets, shown only when something is actually in them: an item
- * must never become invisible just because it fell off the calendar.
+ * day without a time), and 笔记 (what the user wrote). 逾期 is a quiet safety
+ * net, shown only when something is actually in it. The undated backlog has its
+ * own sheet, opened from the calendar header — it does not sit on this page at
+ * all, so no date repeats it.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { MonthOccurrence, ViewItem } from '../../core/view.js';
 import type { DayNote } from '../../core/types.js';
 import { dayKey, dayStart, formatDay, formatTime, weekdayLong, workspaceLabel } from '../../core/time.js';
-import { Chevron, NoteIcon, SparkIcon } from './icons.js';
+import { Chevron, NoteIcon, PlusIcon, SparkIcon } from './icons.js';
 import { Markdown } from './markdown.js';
 import { stripMarkdown } from '../../core/markdown.js';
 
@@ -23,17 +24,25 @@ export function DayDashboard({
   onToggle,
   onOpenItem,
   onEditNote,
+  onNewNote,
+  onNewItem,
   onToggleNoteTask,
+  onDeleteItem,
+  onDeleteNote,
 }: {
   day: string;
   byDay: Record<string, MonthOccurrence[]> | null;
   items: ViewItem[];
-  notes: Record<string, Record<string, DayNote>>;
+  notes: Record<string, DayNote[]>;
   currentWorkspaceId: string | null;
   onToggle: (itemId: string, occurrenceKey: string) => void;
   onOpenItem: (item: ViewItem) => void;
-  onEditNote: (day: string, workspaceId: string) => void;
-  onToggleNoteTask: (day: string, workspaceId: string, text: string) => void;
+  onEditNote: (note: DayNote) => void;
+  onNewNote: () => void;
+  onNewItem: (mode: 'task' | 'todo') => void;
+  onToggleNoteTask: (noteId: string, text: string) => void;
+  onDeleteItem: (item: ViewItem) => void;
+  onDeleteNote: (note: DayNote) => void;
 }) {
   const date = dayStart(day);
   const today = dayKey(new Date());
@@ -57,14 +66,15 @@ export function DayDashboard({
     .filter((i) => !i.rrule && !i.done && i.start && dayKey(new Date(i.start)) < today)
     .sort((a, b) => (a.start ?? '') < (b.start ?? '') ? -1 : 1);
 
-  const undated = items.filter((i) => !i.start);
-
-  const currentKey = currentWorkspaceId ?? '';
-  const noteEntries = Object.entries(notes[day] ?? {}).filter(([, note]) => note.text.trim());
-  const sortedNotes = [...noteEntries].sort(([a], [b]) =>
-    a === currentKey ? -1 : b === currentKey ? 1 : a < b ? -1 : 1,
-  );
-  const primaryNoteKey = sortedNotes[0]?.[0] ?? currentKey;
+  const noteEntries = (notes[day] ?? [])
+    .filter((note) => note.text.trim())
+    .sort((a, b) =>
+      a.createdAt === b.createdAt
+        ? a.id.localeCompare(b.id)
+        : a.createdAt < b.createdAt
+          ? -1
+          : 1,
+    );
 
   return (
     <div className="day-pane">
@@ -87,12 +97,19 @@ export function DayDashboard({
               overdue
               onToggle={() => onToggle(item.id, item.occurrenceKey)}
               onOpen={() => onOpenItem(item)}
+              onDelete={() => onDeleteItem(item)}
             />
           ))}
         </Section>
       )}
 
-      <Section title="任务" count={scheduled.length} empty="这一天暂无任务" art="schedule">
+      <Section
+        title="任务"
+        count={scheduled.length}
+        empty="这一天暂无任务"
+        art="schedule"
+        onAdd={() => onNewItem('task')}
+      >
         {scheduled.map((occ) => {
           const item = byId.get(occ.itemId);
           return (
@@ -103,12 +120,19 @@ export function DayDashboard({
               currentWorkspaceId={currentWorkspaceId}
               onToggle={() => onToggle(occ.itemId, occ.key)}
               onOpen={() => item && onOpenItem(item)}
+              onDelete={item ? () => onDeleteItem(item) : undefined}
             />
           );
         })}
       </Section>
 
-      <Section title="待办" count={todos.length} empty="暂无待办" art="todo">
+      <Section
+        title="待办"
+        count={todos.length}
+        empty="暂无待办"
+        art="todo"
+        onAdd={() => onNewItem('todo')}
+      >
         {todos.map((occ) => {
           const item = byId.get(occ.itemId);
           return (
@@ -119,33 +143,20 @@ export function DayDashboard({
               currentWorkspaceId={currentWorkspaceId}
               onToggle={() => onToggle(occ.itemId, occ.key)}
               onOpen={() => item && onOpenItem(item)}
+              onDelete={item ? () => onDeleteItem(item) : undefined}
             />
           );
         })}
       </Section>
 
       <RecordSection
-        entries={sortedNotes}
-        primaryKey={primaryNoteKey}
-        currentKey={currentKey}
-        onEdit={(key) => onEditNote(day, key)}
-        onToggleTask={(key, text) => onToggleNoteTask(day, key, text)}
+        notes={noteEntries}
+        currentWorkspaceId={currentWorkspaceId}
+        onNew={onNewNote}
+        onEdit={onEditNote}
+        onToggleTask={onToggleNoteTask}
+        onDelete={onDeleteNote}
       />
-
-      {undated.length > 0 && (
-        <Section title="未排期" count={undated.length}>
-          {undated.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              timed={false}
-              currentWorkspaceId={currentWorkspaceId}
-              onToggle={() => onToggle(item.id, item.occurrenceKey)}
-              onOpen={() => onOpenItem(item)}
-            />
-          ))}
-        </Section>
-      )}
     </div>
   );
 }
@@ -156,6 +167,8 @@ function Section({
   empty,
   art,
   tone,
+  onAdd,
+  emptyContent,
   children,
 }: {
   title: string;
@@ -163,19 +176,37 @@ function Section({
   empty?: string;
   art?: 'schedule' | 'todo';
   tone?: 'overdue';
+  /** Quick add for this kind of item, dated to the day being viewed. */
+  onAdd?: () => void;
+  /** Rendered instead of the default empty art when a section has no rows. */
+  emptyContent?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
   return (
     <div className="agenda-sec" data-tone={tone}>
-      <button className="sec-hd" data-open={open} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span>{title}</span>
-        <span className="sec-n">{count}</span>
-        <Chevron dir={open ? 'down' : 'right'} />
-      </button>
+      <div className="sec-hd-row">
+        <button className="sec-hd" data-open={open} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <span>{title}</span>
+          <span className="sec-n">{count}</span>
+          <Chevron dir={open ? 'down' : 'right'} />
+        </button>
+        {onAdd && (
+          <button
+            className="sec-add"
+            onClick={onAdd}
+            title={`新建${title}`}
+            aria-label={`新建${title}`}
+          >
+            <PlusIcon size={15} />
+          </button>
+        )}
+      </div>
       {open &&
         (count > 0 ? (
           children
+        ) : emptyContent ? (
+          emptyContent
         ) : empty ? (
           <div className="sec-empty">
             <EmptyArt kind={art ?? 'schedule'} />
@@ -192,12 +223,14 @@ function OccurrenceRow({
   currentWorkspaceId,
   onToggle,
   onOpen,
+  onDelete,
 }: {
   occ: MonthOccurrence;
   item?: ViewItem;
   currentWorkspaceId: string | null;
   onToggle: () => void;
   onOpen: () => void;
+  onDelete?: () => void;
 }) {
   const agent = item?.triggers.some((t) => t.action.kind === 'agent');
   const hasMeta = Boolean(item?.rrule || agent || (item?.workspaceId && item.workspaceId !== currentWorkspaceId));
@@ -221,6 +254,7 @@ function OccurrenceRow({
           </span>
         )}
       </span>
+      {onDelete && <DeleteButton label={`删除「${occ.title}」`} onDelete={onDelete} />}
     </div>
   );
 }
@@ -232,6 +266,7 @@ function ItemRow({
   overdue,
   onToggle,
   onOpen,
+  onDelete,
 }: {
   item: ViewItem;
   timed: boolean;
@@ -239,6 +274,7 @@ function ItemRow({
   overdue?: boolean;
   onToggle: () => void;
   onOpen: () => void;
+  onDelete?: () => void;
 }) {
   return (
     <div className="evt" data-done={item.done} onClick={onOpen}>
@@ -258,6 +294,7 @@ function ItemRow({
           )}
         </span>
       </span>
+      {onDelete && <DeleteButton label={`删除「${item.title}」`} onDelete={onDelete} />}
     </div>
   );
 }
@@ -279,38 +316,56 @@ function Tick({ done, title, onToggle }: { done: boolean; title: string; onToggl
   );
 }
 
+/** Hover-only delete. The click is immediate; undo lives in the panel footer. */
+function DeleteButton({ label, onDelete }: { label: string; onDelete: () => void }) {
+  return (
+    <button
+      className="row-del"
+      title="删除"
+      aria-label={label}
+      onClick={(event) => {
+        event.stopPropagation();
+        onDelete();
+      }}
+    >
+      ×
+    </button>
+  );
+}
+
 function RecordSection({
-  entries,
-  primaryKey,
-  currentKey,
+  notes,
+  currentWorkspaceId,
+  onNew,
   onEdit,
   onToggleTask,
+  onDelete,
 }: {
-  entries: Array<[string, DayNote]>;
-  primaryKey: string;
-  currentKey: string;
-  onEdit: (key: string) => void;
-  onToggleTask: (key: string, text: string) => void;
+  notes: DayNote[];
+  currentWorkspaceId: string | null;
+  onNew: () => void;
+  onEdit: (note: DayNote) => void;
+  onToggleTask: (noteId: string, text: string) => void;
+  onDelete: (note: DayNote) => void;
 }) {
+  const currentKey = currentWorkspaceId ?? '';
   return (
-    <div className="agenda-sec record-sec">
-      <div className="sec-hd">
-        <span>笔记</span>
-        {entries.length > 1 && <span className="sec-n">{entries.length}</span>}
-        <span className="grow" />
-        <button className="icon-btn" onClick={() => onEdit(primaryKey)} title="编辑笔记" aria-label="编辑笔记">
-          <NoteIcon />
-        </button>
-      </div>
-      {entries.length === 0 ? (
-        <button className="record-empty" onClick={() => onEdit(currentKey)}>
+    <Section
+      title="笔记"
+      count={notes.length}
+      onAdd={onNew}
+      emptyContent={
+        <button className="record-empty" onClick={onNew}>
           <NoteIcon />
           <span>写下今天的笔记</span>
         </button>
-      ) : (
-        entries.map(([key, note]) => (
+      }
+    >
+      {notes.map((note) => {
+        const scope = note.workspaceId ?? '';
+        return (
           <div
-            key={key}
+            key={note.id}
             className="record-block"
             onClick={(event) => {
               // Links open externally via the host; checkboxes are display-only.
@@ -319,21 +374,34 @@ function RecordSection({
               // Selecting text to copy it is not a request to edit.
               const selection = window.getSelection();
               if (selection && selection.toString().trim()) return;
-              onEdit(key);
+              onEdit(note);
             }}
           >
-            {(entries.length > 1 || key !== currentKey) && (
-              <span className="record-scope">{key ? workspaceLabel(key) : '全局'}</span>
-            )}
+            <span className="record-head">
+              <span className="record-time">{formatTime(new Date(note.createdAt))}</span>
+              {scope !== currentKey && (
+                <span className="record-scope">
+                  {note.workspaceId ? workspaceLabel(note.workspaceId) : '全局'}
+                </span>
+              )}
+            </span>
             <Markdown
               text={note.text}
               className="record-text"
-              onTaskToggle={(next) => onToggleTask(key, next)}
+              onTaskToggle={(next) => onToggleTask(note.id, next)}
+            />
+            <DeleteButton
+              label={
+                note.workspaceId
+                  ? `删除${workspaceLabel(note.workspaceId)}的这条笔记`
+                  : '删除这条全局笔记'
+              }
+              onDelete={() => onDelete(note)}
             />
           </div>
-        ))
-      )}
-    </div>
+        );
+      })}
+    </Section>
   );
 }
 

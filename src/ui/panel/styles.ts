@@ -390,6 +390,19 @@ select { cursor: pointer; }
 .icon-btn svg { width: 15px; height: 15px; }
 
 .agenda-sec { margin-top: 3px; }
+.sec-hd-row { display: flex; align-items: center; gap: 2px; }
+.sec-hd-row .sec-hd { flex: 1; min-width: 0; }
+.sec-add {
+  flex-shrink: 0; width: 24px; height: 24px; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  color: hsl(var(--muted-foreground, 217 9% 59%)); opacity: .65;
+  transition: opacity .12s ease, background .12s ease, color .12s ease;
+}
+.sec-add:hover {
+  opacity: 1; background: hsl(var(--accent, 221 19% 17%));
+  color: hsl(var(--foreground, 220 21% 92%));
+}
+.sec-add svg { width: 14px; height: 14px; }
 .sec-hd {
   width: 100%; display: flex; align-items: center; gap: 6px;
   padding: 9px 2px 5px; text-align: left;
@@ -421,6 +434,15 @@ select { cursor: pointer; }
 }
 .evt-when { font-variant-numeric: tabular-nums; }
 .evt-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+.row-del {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; line-height: 1; color: hsl(var(--muted-foreground, 217 9% 59%));
+  opacity: 0; transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+.evt:hover .row-del, .evt:focus-within .row-del,
+.record-block:hover .row-del, .record-block:focus-within .row-del { opacity: 1; }
+.row-del:hover { background: rgba(224, 102, 63, .12); color: #e0663f; }
 .mini-badge {
   display: inline-flex; align-items: center; gap: 3px;
   padding: 0 5px; border-radius: 4px; line-height: 15px;
@@ -432,9 +454,8 @@ select { cursor: pointer; }
 .agenda-sec[data-tone="overdue"] .sec-hd { color: #e0663f; }
 
 /* ── the day's written record ── */
-.record-sec .sec-hd { cursor: default; }
-.record-sec .sec-hd:hover { color: hsl(var(--muted-foreground, 217 9% 59%)); }
 .record-block {
+  position: relative;
   display: block; width: 100%; text-align: left; cursor: pointer;
   padding: 10px 12px; margin-bottom: 6px; border-radius: 10px;
   background: hsl(var(--muted, 222 16% 14%)); color: hsl(var(--foreground, 220 21% 92%));
@@ -442,7 +463,13 @@ select { cursor: pointer; }
   transition: background .12s ease;
 }
 .record-block:hover { background: hsl(var(--accent, 221 19% 17%)); }
-.record-scope { display: block; font-size: 10.5px; color: hsl(var(--muted-foreground, 217 9% 59%)); margin-bottom: 3px; }
+.record-block .row-del { position: absolute; top: 6px; right: 6px; }
+.record-head { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.record-time {
+  font-size: 10.5px; color: hsl(var(--muted-foreground, 217 9% 59%));
+  font-variant-numeric: tabular-nums;
+}
+.record-scope { display: inline; font-size: 10.5px; color: hsl(var(--muted-foreground, 217 9% 59%)); }
 .record-text { display: block; word-break: break-word; }
 .record-empty {
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
@@ -772,6 +799,13 @@ select { cursor: pointer; }
 .md-compact .sheet-note { min-height: 120px; }
 .md-compact .md-preview { min-height: 120px; max-height: 32vh; }
 .item-detail .md-editor { margin-top: 4px; }
+/*
+ * The field card already supplies the outer inset, but the textarea itself had
+ * zero horizontal padding (the generic .fld-col textarea reset), which put the
+ * caret against its rounded edge and made the start of the line look clipped.
+ * Give the writing surface its own small inset.
+ */
+.item-detail textarea.sheet-note { padding: 6px 8px; border-radius: 6px; }
 .md-tools {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
   flex: 1 1 auto; min-width: 0;
@@ -1064,6 +1098,96 @@ button.find-main:disabled { cursor: default; }
 }
 .find-clear:hover { background: rgba(224, 102, 63, .08); color: #e0663f; }
 .find-btn { position: relative; }
+
+/* ── 未排期: the undated backlog ── */
+.backlog-btn { position: relative; }
+
+/* ── quick-delete undo ── */
+.undo-bar {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+  z-index: 70; display: flex; align-items: center; gap: 14px;
+  max-width: calc(100% - 96px); padding: 9px 12px 9px 14px;
+  border-radius: 999px;
+  background: hsl(var(--card, 222 15% 11%));
+  border: 1px solid hsl(var(--border, 218 14% 20%));
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .3);
+  font-size: var(--fs-sm); color: hsl(var(--foreground, 220 21% 92%));
+}
+.undo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-btn { flex-shrink: 0; font-weight: 600; color: hsl(var(--primary, 218 100% 65%)); }
+.undo-btn:hover { text-decoration: underline; }
+
+.inbox-sheet {
+  display: flex; flex-direction: column;
+  width: min(560px, 100%); max-height: min(86vh, 720px); overflow: hidden;
+}
+.inbox-sheet .sheet-hd { flex-shrink: 0; }
+.inbox-count {
+  padding: 0 7px; border-radius: 999px;
+  background: hsl(var(--muted, 222 16% 14%));
+  font-size: var(--fs-xs); line-height: 1.7;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.inbox-hint {
+  flex-shrink: 0; margin: -2px 0 8px;
+  font-size: var(--fs-xs); line-height: 1.55;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.inbox-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.inbox-group { margin-bottom: 10px; }
+.inbox-group-hd {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 2px 4px; font-size: var(--fs-sm); font-weight: 600;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.inbox-current {
+  padding: 0 5px; border-radius: 5px;
+  font-size: var(--fs-mini); font-weight: 500;
+  background: hsl(var(--muted, 222 16% 14%));
+}
+.inbox-group-n { margin-left: auto; font-weight: 400; opacity: .7; }
+.inbox-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 7px 8px; border-radius: 8px;
+}
+.inbox-row:hover { background: hsl(var(--accent, 221 19% 17%)); }
+.inbox-row .tick { margin-top: 1px; width: 16px; height: 16px; flex-shrink: 0; }
+.inbox-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  padding: 0; text-align: left; color: inherit; cursor: pointer;
+}
+.inbox-title {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-row); line-height: 1.45;
+}
+.inbox-title[data-done="true"] {
+  color: hsl(var(--muted-foreground, 217 9% 59%)); text-decoration: line-through;
+}
+.inbox-meta {
+  display: flex; gap: 8px; min-width: 0;
+  font-size: var(--fs-xs); line-height: 1.45;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.inbox-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.inbox-act {
+  padding: 3px 8px; border-radius: 999px;
+  border: 1px solid hsl(var(--border, 218 14% 20%));
+  font-size: var(--fs-xs); color: hsl(var(--muted-foreground, 217 9% 59%));
+  white-space: nowrap;
+}
+.inbox-act:hover {
+  border-color: hsl(var(--primary, 218 100% 65%));
+  color: hsl(var(--primary, 218 100% 65%));
+}
+.inbox-done-toggle {
+  display: block; width: 100%; margin: 4px 0 10px; padding: 8px 2px;
+  border-top: 1px solid hsl(var(--border, 218 14% 20%));
+  text-align: left; font-size: var(--fs-sm);
+  color: hsl(var(--muted-foreground, 217 9% 59%));
+}
+.inbox-done-toggle:hover { color: hsl(var(--foreground, 220 21% 92%)); }
+.inbox-done-toggle span { opacity: .7; }
 
 /* ── adaptive sizing ───────────────────────────────────────────────────────
  * The panel is a resizable native pane: a sidebar, a maximised window, or the

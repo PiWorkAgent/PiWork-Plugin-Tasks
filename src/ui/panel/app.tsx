@@ -10,18 +10,34 @@
  * mounts — so a remounted panel or a window reload comes back correct — and
  * the backend pushes a fresh view after every mutation and tick.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MonthOccurrence, RangeView, ViewItem, Views } from '../../core/view.js';
-import { addDays, dayKey, dayStart } from '../../core/time.js';
+import type { DayNote } from '../../core/types.js';
+import { addDays, dayKey, dayStart, toLocalIso } from '../../core/time.js';
 import type { PiSDK } from './sdk.js';
 import { CalendarView, monthGridDays, weekGridDays, type CalendarMode } from './calendar.js';
 import { DayDashboard } from './day-dashboard.js';
 import { Composer, Confirm, type ComposerState } from './composer.js';
 import { FindSheet } from './find.js';
+import { InboxSheet } from './inbox.js';
 import { PlusIcon } from './icons.js';
 
 /** How many days a month-grid / week request covers. */
 const RANGE_DAYS = 41;
+
+/** How long a quick delete can be taken back. */
+const UNDO_MS = 5000;
+
+/** One deletion waiting for its undo window to close. */
+type UndoDelete =
+  | {
+      kind: 'item';
+      title: string;
+      /** The backend's `item.remove` snapshot, opaque to the panel. */
+      snapshot: unknown;
+      completedAt?: Record<string, string>;
+    }
+  | { kind: 'note'; title: string; day: string; note: DayNote };
 
 function lastDayOf(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -43,7 +59,10 @@ export function App({ sdk }: { sdk: PiSDK }) {
 
   const [composer, setComposer] = useState<ComposerState | null>(null);
   const [findOpen, setFindOpen] = useState(false);
+  const [backlogOpen, setBacklogOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [undo, setUndo] = useState<UndoDelete | null>(null);
+  const undoTimer = useRef<number | null>(null);
 
   // First day of the range the calendar needs. Day mode needs the whole mini
   // month, month mode the whole 42-day grid, week mode seven days. Keyed by
@@ -98,14 +117,14 @@ export function App({ sdk }: { sdk: PiSDK }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (composer) return;
+        if (composer || backlogOpen) return;
         e.preventDefault();
         setFindOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer]);
+  }, [composer, backlogOpen]);
 
   // Backend pushes. The ref keeps the latest handler without re-subscribing.
   useEffect(() => {
@@ -128,6 +147,22 @@ export function App({ sdk }: { sdk: PiSDK }) {
     [sdk, afterMutation],
   );
 
+  /**
+   * Put an undated item onto a day, all-day. This is the one action the
+   * backlog exists for, so it goes through `item.save` directly instead of
+   * making the user reopen the editor.
+   */
+  const scheduleItem = useCallback(
+    async (item: ViewItem, day: string) => {
+      try {
+        await saveItem({ id: item.id, start: toLocalIso(dayStart(day)), allDay: true, end: null });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [saveItem],
+  );
+
   const deleteItem = useCallback(
     async (id: string) => {
       await sdk.request('item.remove', { id });
@@ -135,6 +170,95 @@ export function App({ sdk }: { sdk: PiSDK }) {
     },
     [sdk, afterMutation],
   );
+
+  const clearUndoTimer = useCallback(() => {
+    if (undoTimer.current !== null) {
+      window.clearTimeout(undoTimer.current);
+      undoTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearUndoTimer(), [clearUndoTimer]);
+
+  /**
+   * Show the undo bar for one deletion. A second deletion replaces the first —
+   * only the latest one is taken back, which is how a single-slot toast is
+   * expected to behave.
+   */
+  const showUndo = useCallback(
+    (next: UndoDelete) => {
+      clearUndoTimer();
+      setUndo(next);
+      undoTimer.current = window.setTimeout(() => {
+        undoTimer.current = null;
+        setUndo(null);
+      }, UNDO_MS);
+    },
+    [clearUndoTimer],
+  );
+
+  /** Quick delete from the day page: remove now, offer 5 seconds to undo. */
+  const removeItem = useCallback(
+    async (item: ViewItem) => {
+      try {
+        const result = await sdk.request<{
+          ok: boolean;
+          item?: unknown;
+          completedAt?: Record<string, string>;
+        }>('item.remove', { id: item.id });
+        await afterMutation();
+        if (result.item) {
+          showUndo({
+            kind: 'item',
+            title: item.title,
+            snapshot: result.item,
+            completedAt: result.completedAt,
+          });
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [sdk, afterMutation, showUndo],
+  );
+
+  const removeNote = useCallback(
+    async (noteId: string) => {
+      try {
+        const result = await sdk.request<{ ok: boolean; day?: string; note?: DayNote }>(
+          'note.remove',
+          { id: noteId },
+        );
+        await afterMutation();
+        if (result.note && result.day) {
+          showUndo({ kind: 'note', title: '这一条笔记', day: result.day, note: result.note });
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [sdk, afterMutation, showUndo],
+  );
+
+  const performUndo = useCallback(async () => {
+    if (!undo) return;
+    clearUndoTimer();
+    const pending = undo;
+    setUndo(null);
+    try {
+      if (pending.kind === 'item') {
+        await sdk.request('item.restore', {
+          item: pending.snapshot,
+          completedAt: pending.completedAt,
+        });
+      } else {
+        await sdk.request('note.restore', { day: pending.day, note: pending.note });
+      }
+      await afterMutation();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [undo, sdk, afterMutation, clearUndoTimer]);
 
   const runItemNow = useCallback(
     async (id: string, triggerId?: string) => {
@@ -149,12 +273,12 @@ export function App({ sdk }: { sdk: PiSDK }) {
   );
 
   const saveNote = useCallback(
-    async (day: string, text: string, ws: string) => {
-      await sdk.request('day.note.set', {
+    async (day: string, text: string, ws: string, noteId?: string) => {
+      await sdk.request('note.save', {
         day,
         text,
-        mode: 'replace',
-        ...(ws ? { workspaceId: ws } : {}),
+        workspaceId: ws,
+        ...(noteId ? { id: noteId } : {}),
       });
       // A note written for another day should be visible when the sheet
       // closes, so follow it there.
@@ -168,14 +292,9 @@ export function App({ sdk }: { sdk: PiSDK }) {
 
   /** A checkbox in the day view's rendered note: write the rewritten Markdown. */
   const toggleNoteTask = useCallback(
-    async (day: string, workspaceId: string, text: string) => {
+    async (noteId: string, text: string) => {
       try {
-        await sdk.request('day.note.set', {
-          day,
-          text,
-          mode: 'replace',
-          ...(workspaceId ? { workspaceId } : {}),
-        });
+        await sdk.request('note.save', { id: noteId, text });
         await refresh();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -292,6 +411,30 @@ export function App({ sdk }: { sdk: PiSDK }) {
     if (item) setComposer({ kind: 'item', item, day: selectedDay });
   };
 
+  /**
+   * Open a note by id. Search and the activity feed know the id, but a note
+   * may have been moved to another day since that entry was written, so every
+   * day is scanned rather than trusting the hint day.
+   */
+  const openNoteById = (noteId: string): void => {
+    for (const [day, list] of Object.entries(view?.notes ?? {})) {
+      const note = list.find((entry) => entry.id === noteId);
+      if (!note) continue;
+      setFindOpen(false);
+      setBacklogOpen(false);
+      setComposer({
+        kind: 'note',
+        day,
+        workspaceId: note.workspaceId ?? '',
+        entry: note,
+      });
+      return;
+    }
+  };
+
+  const backlogItems = useMemo(() => view?.items.filter((i) => !i.start) ?? [], [view]);
+  const backlogCount = backlogItems.filter((i) => !i.done).length;
+
   const missed = view?.missed.length ?? 0;
   const banner = (
     <>
@@ -329,6 +472,8 @@ export function App({ sdk }: { sdk: PiSDK }) {
         onJumpMonth={jumpMonth}
         onOpenFind={() => setFindOpen(true)}
         missedCount={missed}
+        backlogCount={backlogCount}
+        onOpenBacklog={() => setBacklogOpen(true)}
         banner={banner}
       >
         {view ? (
@@ -340,8 +485,21 @@ export function App({ sdk }: { sdk: PiSDK }) {
             currentWorkspaceId={workspaceId}
             onToggle={(itemId, occurrenceKey) => void toggle(itemId, occurrenceKey)}
             onOpenItem={(item: ViewItem) => setComposer({ kind: 'item', item, day: selectedDay })}
-            onEditNote={(day, ws) => setComposer({ kind: 'note', day, workspaceId: ws })}
-            onToggleNoteTask={(day, ws, text) => void toggleNoteTask(day, ws, text)}
+            onEditNote={(note) =>
+              setComposer({
+                kind: 'note',
+                day: selectedDay,
+                workspaceId: note.workspaceId ?? '',
+                entry: note,
+              })
+            }
+            onNewNote={() =>
+              setComposer({ kind: 'note', day: selectedDay, workspaceId: workspaceId ?? '' })
+            }
+            onNewItem={(mode) => setComposer({ kind: 'new', day: selectedDay, mode })}
+            onToggleNoteTask={(noteId, text) => void toggleNoteTask(noteId, text)}
+            onDeleteItem={(item) => void removeItem(item)}
+            onDeleteNote={(note) => void removeNote(note.id)}
           />
         ) : (
           <div className="empty">读取中…</div>
@@ -362,14 +520,28 @@ export function App({ sdk }: { sdk: PiSDK }) {
       {composer && view && (
         <Composer
           state={composer}
-          notes={view.notes}
           workspaces={view.workspaces}
           currentWorkspaceId={workspaceId}
           onClose={() => setComposer(null)}
           onSaveItem={saveItem}
           onDeleteItem={deleteItem}
           onSaveNote={saveNote}
+          onDeleteNote={(noteId) => removeNote(noteId)}
           onRunNow={runItemNow}
+        />
+      )}
+
+      {backlogOpen && (
+        <InboxSheet
+          items={backlogItems}
+          currentWorkspaceId={workspaceId}
+          onClose={() => setBacklogOpen(false)}
+          onSchedule={(item, day) => void scheduleItem(item, day)}
+          onToggle={(item) => void toggle(item.id, item.occurrenceKey)}
+          onOpenItem={(item) => {
+            setBacklogOpen(false);
+            setComposer({ kind: 'item', item, day: selectedDay });
+          }}
         />
       )}
 
@@ -382,10 +554,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
             setFindOpen(false);
             setComposer({ kind: 'item', item, day: selectedDay });
           }}
-          onOpenNote={(day, ws) => {
-            setFindOpen(false);
-            setComposer({ kind: 'note', day, workspaceId: ws });
-          }}
+          onOpenNote={(_day, noteId) => openNoteById(noteId)}
           onRerun={(key) => void rerun(key)}
           onDismiss={(key) => void dismissRun(key)}
           onClearRuns={() => setConfirmClear(true)}
@@ -403,6 +572,15 @@ export function App({ sdk }: { sdk: PiSDK }) {
             void clearRuns();
           }}
         />
+      )}
+
+      {undo && (
+        <div className="undo-bar" role="status">
+          <span className="undo-text">已删除「{undo.title}」</span>
+          <button className="undo-btn" onClick={() => void performUndo()}>
+            撤销
+          </button>
+        </div>
       )}
     </div>
   );

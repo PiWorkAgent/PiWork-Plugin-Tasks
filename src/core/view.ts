@@ -16,6 +16,8 @@ export interface ViewItem {
   id: string;
   title: string;
   note?: string;
+  /** Local ISO. The backlog sorts by this and shows how long it has waited. */
+  createdAt: string;
   start?: string;
   end?: string;
   allDay: boolean;
@@ -61,7 +63,7 @@ export interface Views {
    * without a round trip per keystroke. Bounded by how much a person writes,
    * which is small; a real index would be premature.
    */
-  notes: Record<string, Record<string, DayNote>>;
+  notes: Record<string, DayNote[]>;
   now: string;
   /** Items whose rule expansion hit its ceiling. Surfaced, never hidden. */
   truncated: string[];

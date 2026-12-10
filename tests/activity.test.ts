@@ -48,7 +48,11 @@ test('runs, completions and note updates interleave newest first', () => {
       item({ id: 'plain', title: '买咖啡' }),
     ],
     [run({ key: 'r1', itemId: 'task', itemTitle: '站会', dueAt: at(4, 9), firedAt: at(4, 9) })],
-    { '2026-12-04': { '': { text: '今天写了一段', updatedAt: at(4, 12, 30) } } },
+    {
+      '2026-12-04': [
+        { id: 'n1', text: '今天写了一段', createdAt: at(4, 12, 30), updatedAt: at(4, 12, 30) },
+      ],
+    },
     {
       'task|2026-12-04T09:00:00+08:00': at(4, 9, 5),
       'todo|2026-12-04T00:00:00+08:00': at(4, 10),
@@ -114,7 +118,10 @@ test('empty notes and unknown completion keys are ignored', () => {
   const entries = buildActivity(
     [item({ id: 'i1' })],
     [],
-    { '2026-12-04': { '': { text: '   ', updatedAt: at(4) } }, '2026-12-05': {} },
+    {
+      '2026-12-04': [{ id: 'n1', text: '   ', createdAt: at(4), updatedAt: at(4) }],
+      '2026-12-05': [],
+    },
     { 'nope': at(4), 'i1': at(4) },
   );
   assert.deepEqual(entries, []);

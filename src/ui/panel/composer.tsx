@@ -2,7 +2,7 @@
  * The create/edit sheet.
  *
  * The planner has three kinds of things, and this is the one place that makes
- * them: a 任务 (time + optional repeat/reminder/agent action), a 待办 (a
+ * them: a 任务 (time + optional repeat; it runs the agent at that time), a 待办 (a
  * dated or undated thing to do), and a 笔记 (the day's Markdown text). They share a
  * sheet instead of three separate dialogs because the user's intent often
  * changes while typing — "remind me at 3" can become "actually just a todo".
@@ -12,19 +12,19 @@
  * nothing else. A centred dialog over another column would be painted under
  * that column's native view (see the root CLAUDE.md).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DayNote, Trigger } from '../../core/types.js';
 import type { ViewItem } from '../../core/view.js';
 import { buildRRule, describeRepeat, parseRepeat, type RepeatKind } from '../../core/recur.js';
 import { dayKey, dayStart, formatTime, toLocalIso, workspaceLabel } from '../../core/time.js';
-import { BellIcon, CalendarIcon, CloseIcon, FolderIcon, SparkIcon } from './icons.js';
+import { CalendarIcon, CloseIcon, FolderIcon } from './icons.js';
 import { NoteEditor } from './note-editor.js';
 import { DatePicker, MinutePicker, RepeatPicker, TimePicker } from './schedule-picker.js';
 
 export type ComposerState =
-  | { kind: 'new'; day: string }
+  | { kind: 'new'; day: string; mode?: 'task' | 'todo' }
   | { kind: 'item'; item: ViewItem; day: string }
-  | { kind: 'note'; day: string; workspaceId: string };
+  | { kind: 'note'; day: string; workspaceId: string; entry?: DayNote };
 
 type Mode = 'task' | 'todo' | 'note';
 
@@ -52,16 +52,6 @@ const SHOWS_DATE: Record<RepeatKind, boolean> = {
   custom: true,
 };
 
-const REMINDER_PRESETS: Array<{ label: string; value: number }> = [
-  { label: '到点时', value: 0 },
-  { label: '提前 5 分钟', value: -5 },
-  { label: '提前 15 分钟', value: -15 },
-  { label: '提前 30 分钟', value: -30 },
-  { label: '提前 1 小时', value: -60 },
-  { label: '提前 1 天', value: -1440 },
-];
-const PRESET_VALUES = new Set(REMINDER_PRESETS.map((p) => String(p.value)));
-
 interface ItemDraft {
   title: string;
   note: string;
@@ -77,13 +67,10 @@ interface ItemDraft {
   repeatMinute: number;
   byDay: number[];
   rawRrule: string;
-  reminder: number | null;
-  agentPrompt: string;
   /** Preserves the offset of an existing agent trigger. */
   agentOffset: number;
   /** Triggers the simple form does not manage, kept so editing cannot drop them. */
   extraTriggers: Trigger[];
-  notifyId?: string;
   agentId?: string;
 }
 
@@ -96,7 +83,7 @@ function newTriggerId(): string {
  * The next half-hour mark at least 30 minutes away, on the selected day.
  *
  * A task created at 21:00 should not default to 09:00 today — that is already
- * in the past and its reminder can never fire. If the next mark crosses
+ * in the past and the task can never fire. If the next mark crosses
  * midnight, the date moves with it.
  */
 function defaultStart(day: string): { day: string; time: string } {
@@ -123,8 +110,6 @@ function blankDraft(day: string, currentWorkspaceId: string | null): ItemDraft {
     repeatMinute: Number(start.time.slice(3, 5)) || 0,
     byDay: [dayStart(start.day).getDay()],
     rawRrule: '',
-    reminder: null,
-    agentPrompt: '',
     agentOffset: 0,
     extraTriggers: [],
   };
@@ -133,13 +118,21 @@ function blankDraft(day: string, currentWorkspaceId: string | null): ItemDraft {
 function draftFromItem(item: ViewItem): ItemDraft {
   const start = item.start ? new Date(item.start) : null;
   const spec = parseRepeat(item.rrule);
-  const notify = item.triggers.find((t) => t.action.kind === 'notify');
   const agent = item.triggers.find((t) => t.action.kind === 'agent');
   const startTime = start ? formatTime(start) : '09:00';
   const repeatMinute = spec.minute ?? (start ? start.getMinutes() : Number(startTime.slice(3, 5)) || 0);
+  // The separate agent-prompt box is gone; an old prompt joins the 详情 so the
+  // one visible instruction box is also what the agent will be told.
+  const storedPrompt = agent?.action.kind === 'agent' ? agent.action.prompt.trim() : '';
+  const noteText = item.note ?? '';
+  const detail = noteText.trim()
+    ? storedPrompt && !noteText.includes(storedPrompt)
+      ? `${noteText}\n\n${storedPrompt}`
+      : noteText
+    : storedPrompt;
   return {
     title: item.title,
-    note: item.note ?? '',
+    note: detail,
     workspaceId: item.workspaceId ?? '',
     date: start ? dayKey(start) : dayKey(new Date()),
     // An hourly rule's minute lives in the rule; keep the stored start on the
@@ -154,18 +147,17 @@ function draftFromItem(item: ViewItem): ItemDraft {
     repeatMinute,
     byDay: spec.byDay?.length ? spec.byDay : [start ? start.getDay() : new Date().getDay()],
     rawRrule: spec.raw ?? '',
-    reminder: notify ? notify.offsetMinutes : null,
-    agentPrompt: agent && agent.action.kind === 'agent' ? agent.action.prompt : '',
     agentOffset: agent?.offsetMinutes ?? 0,
-    extraTriggers: item.triggers.filter((t) => t !== notify && t !== agent),
-    notifyId: notify?.id,
+    extraTriggers: item.triggers.filter(
+      (t) => t.action.kind !== 'notify' && t !== agent,
+    ),
     agentId: agent?.id,
   };
 }
 
 function initialMode(state: ComposerState): Mode {
   if (state.kind === 'note') return 'note';
-  if (state.kind === 'new') return 'task';
+  if (state.kind === 'new') return state.mode ?? 'task';
   const { item } = state;
   if (item.start && !item.allDay) return 'task';
   // An all-day item with a rule or a trigger is a scheduled thing that happens
@@ -176,29 +168,31 @@ function initialMode(state: ComposerState): Mode {
 
 export function Composer({
   state,
-  notes,
   workspaces,
   currentWorkspaceId,
   onClose,
   onSaveItem,
   onDeleteItem,
   onSaveNote,
+  onDeleteNote,
   onRunNow,
 }: {
   state: ComposerState;
-  notes: Record<string, Record<string, DayNote>>;
   workspaces: string[];
   currentWorkspaceId: string | null;
   onClose: () => void;
   onSaveItem: (params: Record<string, unknown>) => Promise<void>;
   onDeleteItem?: (id: string) => Promise<void>;
-  onSaveNote: (day: string, text: string, workspaceId: string) => Promise<void>;
+  onSaveNote: (day: string, text: string, workspaceId: string, id?: string) => Promise<void>;
+  /** Delete one note by id — the undo bar is the caller's job. */
+  onDeleteNote?: (noteId: string) => Promise<void>;
   onRunNow?: (
     id: string,
     triggerId?: string,
   ) => Promise<{ ok: boolean; status: string; detail?: string }>;
 }) {
   const item = state.kind === 'item' ? state.item : undefined;
+  const noteEntry = state.kind === 'note' ? state.entry : undefined;
   const agentTrigger = item?.triggers.find((t) => t.action.kind === 'agent' && t.enabled);
   const [mode, setMode] = useState<Mode>(() => initialMode(state));
   const [draft, setDraft] = useState<ItemDraft>(() =>
@@ -207,6 +201,7 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
   const [runBusy, setRunBusy] = useState(false);
   const [runMessage, setRunMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -218,18 +213,11 @@ export function Composer({
       ? state.workspaceId
       : item?.workspaceId ?? currentWorkspaceId ?? '',
   );
-  const [noteText, setNoteText] = useState(
-    () => notes[noteDay]?.[noteWorkspace]?.text ?? '',
-  );
+  const [noteText, setNoteText] = useState(() => noteEntry?.text ?? '');
+  /** Only offer delete when this sheet is editing an existing note. */
+  const hasStoredNote = Boolean(noteEntry);
 
-  const [customReminder, setCustomReminder] = useState(
-    () => draft.reminder !== null && !PRESET_VALUES.has(String(draft.reminder)),
-  );
-  /** The agent prompt is the substance of a task; let it take the room it needs. */
-  const [agentExpanded, setAgentExpanded] = useState(false);
-  const agentRef = useRef<HTMLTextAreaElement | null>(null);
   const noteVisited = useRef(state.kind === 'note');
-  const noteLoaded = useRef<string | null>(null);
 
   const set = <K extends keyof ItemDraft>(key: K, value: ItemDraft[K]): void =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -302,27 +290,6 @@ export function Composer({
     [draft.repeatKind, draft.byDay, draft.rawRrule, draft.repeatInterval, draft.repeatMinute],
   );
 
-  // Load the stored note when the note target changes. Keyed by day+scope, and
-  // skipped when the key is unchanged, so switching to another tab and back
-  // does not overwrite what the user just typed.
-  useEffect(() => {
-    if (mode !== 'note') return;
-    const key = `${noteDay}|${noteWorkspace}`;
-    if (noteLoaded.current === key) return;
-    noteLoaded.current = key;
-    setNoteText(notes[noteDay]?.[noteWorkspace]?.text ?? '');
-  }, [mode, noteDay, noteWorkspace, notes]);
-
-  // Grow the agent box to fit what it holds. CSS caps the height (and lets it
-  // scroll) — an unbounded box would push 保存 off the sheet; 「展开」 lifts the
-  // cap for prompts long enough to need it.
-  useEffect(() => {
-    const el = agentRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [draft.agentPrompt, mode]);
-
   function switchMode(next: Mode): void {
     setError(null);
     if (next === 'note' && !noteVisited.current) {
@@ -337,14 +304,9 @@ export function Composer({
     setMode(next);
   }
 
-  const reminderValue =
-    draft.reminder === null ? 'off' : customReminder ? 'custom' : String(draft.reminder);
-
-  const storedAgentPrompt =
-    agentTrigger?.action.kind === 'agent' ? agentTrigger.action.prompt : '';
-  // The stored prompt is what the backend has; a dirty prompt must be saved
-  // first, or 「立即运行」 would quietly execute the previous instruction.
-  const promptDirty = Boolean(item && agentTrigger && draft.agentPrompt !== storedAgentPrompt);
+  // The 详情 is the agent's instruction now, so an unsaved edit must not be
+  // silently ignored by 「立即运行」 — it would run the stored version.
+  const detailDirty = Boolean(item && draft.note !== (item.note ?? ''));
 
   async function runNow(): Promise<void> {
     if (!item || !agentTrigger || !onRunNow) return;
@@ -377,7 +339,7 @@ export function Composer({
       }
       setBusy(true);
       try {
-        await onSaveNote(noteDay, noteText, noteWorkspace);
+        await onSaveNote(noteDay, noteText, noteWorkspace, noteEntry?.id);
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -416,25 +378,17 @@ export function Composer({
         return;
       }
 
-      const triggers: Trigger[] = [];
-      if (draft.reminder !== null) {
-        triggers.push({
-          id: draft.notifyId ?? newTriggerId(),
-          offsetMinutes: draft.reminder,
-          action: { kind: 'notify' },
-          enabled: true,
-        });
-      }
-      const prompt = draft.agentPrompt.trim();
-      if (prompt) {
-        triggers.push({
+      // A task exists to run the agent at its time. The 详情 is the
+      // instruction; there is no separate notification/action choice.
+      const triggers: Trigger[] = [
+        {
           id: draft.agentId ?? newTriggerId(),
           offsetMinutes: draft.agentOffset,
-          action: { kind: 'agent', prompt },
+          action: { kind: 'agent', prompt: '' },
           enabled: true,
-        });
-      }
-      triggers.push(...draft.extraTriggers);
+        },
+        ...draft.extraTriggers,
+      ];
 
       setBusy(true);
       try {
@@ -608,73 +562,6 @@ export function Composer({
             )}
             {rrule && <div className="hint">当前：{describeRepeat(rrule)}</div>}
 
-            <div className="fld-col agent-box" data-expanded={agentExpanded}>
-              <label>
-                <SparkIcon size={13} /> 让 agent 帮你做什么…
-                <span className="fld-opt">可选</span>
-                <span className="grow" />
-                <button
-                  type="button"
-                  className="agent-expand"
-                  onClick={() => setAgentExpanded((v) => !v)}
-                  title={agentExpanded ? '恢复默认高度' : '把这一块放大，方便读完整段话'}
-                >
-                  {agentExpanded ? '收起' : '展开'}
-                </button>
-              </label>
-              <textarea
-                ref={agentRef}
-                className="sheet-agent-prompt"
-                value={draft.agentPrompt}
-                aria-label="到点让 agent 做什么"
-                placeholder="请输入，例如：看 GitHub Trending 并总结今天的项目"
-                onChange={(e) => set('agentPrompt', e.target.value)}
-              />
-              <div className="hint">留空就是普通提醒；写了内容，到点会把它发给你。</div>
-              {promptDirty && (
-                <div className="hint">提示词有未保存的修改，先保存再「立即运行」。</div>
-              )}
-            </div>
-
-            <FieldRow icon={<BellIcon />}>
-              <span className="fld-label">提醒</span>
-              <select
-                value={reminderValue}
-                aria-label="提醒"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === 'off') {
-                    setCustomReminder(false);
-                    set('reminder', null);
-                  } else if (v === 'custom') {
-                    setCustomReminder(true);
-                    set('reminder', draft.reminder ?? -15);
-                  } else {
-                    setCustomReminder(false);
-                    set('reminder', Number(v));
-                  }
-                }}
-              >
-                <option value="off">不提醒</option>
-                {REMINDER_PRESETS.map((p) => (
-                  <option key={p.value} value={String(p.value)}>
-                    {p.label}
-                  </option>
-                ))}
-                <option value="custom">自定义…</option>
-              </select>
-              {customReminder && (
-                <input
-                  type="number"
-                  className="fld-num"
-                  min={0}
-                  value={Math.abs(draft.reminder ?? 15)}
-                  aria-label="提前多少分钟"
-                  onChange={(e) => set('reminder', -Math.abs(Number(e.target.value) || 0))}
-                />
-              )}
-            </FieldRow>
-
             <FieldRow icon={<FolderIcon />}>
               <span className="fld-label">所属</span>
               <select
@@ -693,16 +580,12 @@ export function Composer({
             </FieldRow>
 
             <div className="fld-col item-detail">
-              <label>
-                详情
-                <span className="fld-opt">支持 Markdown · 可写子事项</span>
-              </label>
               <NoteEditor
                 compact
                 value={draft.note}
                 onChange={(next) => set('note', next)}
-                ariaLabel="详情"
-                placeholder="写子事项、清单、链接…支持 Markdown"
+                ariaLabel="让 agent 做什么"
+                placeholder="想让 agent 做什么？例如：看 GitHub Trending 并总结今天的项目"
               />
             </div>
           </>
@@ -754,16 +637,12 @@ export function Composer({
             </FieldRow>
 
             <div className="fld-col item-detail">
-              <label>
-                详情
-                <span className="fld-opt">支持 Markdown · 可写子事项</span>
-              </label>
               <NoteEditor
                 compact
                 value={draft.note}
                 onChange={(next) => set('note', next)}
-                ariaLabel="详情"
-                placeholder="写子事项、清单、链接…支持 Markdown"
+                ariaLabel="待办详情"
+                placeholder="补充背景、完成标准或相关链接…"
               />
             </div>
           </>
@@ -815,15 +694,20 @@ export function Composer({
           {item && agentTrigger && mode === 'task' && onRunNow && (
             <button
               className="btn"
-              disabled={busy || runBusy || promptDirty}
+              disabled={busy || runBusy || detailDirty}
               title={
-                promptDirty
-                  ? '先保存提示词修改，再立即运行'
+                detailDirty
+                  ? '先保存详情修改，再立即运行'
                   : '立即让 agent 执行一次，不影响下一次定时'
               }
               onClick={() => void runNow()}
             >
               {runBusy ? '运行中…' : '立即运行'}
+            </button>
+          )}
+          {mode === 'note' && onDeleteNote && hasStoredNote && (
+            <button className="btn danger" onClick={() => setConfirmDeleteNote(true)}>
+              删除
             </button>
           )}
           {item && onDeleteItem && mode !== 'note' && (
@@ -846,6 +730,23 @@ export function Composer({
               setConfirmDelete(false);
               setBusy(true);
               void onDeleteItem(item.id)
+                .then(onClose)
+                .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+                .finally(() => setBusy(false));
+            }}
+          />
+        )}
+
+        {confirmDeleteNote && noteEntry && onDeleteNote && (
+          <Confirm
+            title="删除这条笔记？"
+            body="这条笔记会被删掉，5 秒内可以撤销。"
+            confirmLabel="删除"
+            onCancel={() => setConfirmDeleteNote(false)}
+            onConfirm={() => {
+              setConfirmDeleteNote(false);
+              setBusy(true);
+              void onDeleteNote(noteEntry.id)
                 .then(onClose)
                 .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
                 .finally(() => setBusy(false));

@@ -8962,15 +8962,44 @@ function formatSpan(minutes) {
 __name(formatSpan, "formatSpan");
 
 // src/core/migrate.ts
-var STATE_VERSION = 2;
+var STATE_VERSION = 3;
 function emptyState() {
   return { version: STATE_VERSION, items: [], runs: [], notes: {}, completedAt: {} };
 }
 __name(emptyState, "emptyState");
-function isDayNote(value) {
+function isLegacyNote(value) {
   return Boolean(value) && typeof value === "object" && typeof value.text === "string";
 }
-__name(isDayNote, "isDayNote");
+__name(isLegacyNote, "isLegacyNote");
+var byCreatedAt = /* @__PURE__ */ __name((a, b) => a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt < b.createdAt ? -1 : 1, "byCreatedAt");
+function legacyEntry(day, scope, value) {
+  if (!isLegacyNote(value)) return null;
+  if (!value.text.trim()) return null;
+  const stamp = value.updatedAt || `${day}T00:00:00`;
+  return {
+    id: `legacy:${day}:${scope}`,
+    workspaceId: scope || void 0,
+    text: value.text,
+    createdAt: stamp,
+    updatedAt: stamp
+  };
+}
+__name(legacyEntry, "legacyEntry");
+function normalizeEntry(day, value, index) {
+  if (!value || typeof value !== "object") return null;
+  const raw = value;
+  const text2 = typeof raw.text === "string" ? raw.text : "";
+  if (!text2.trim()) return null;
+  const created = typeof raw.createdAt === "string" && raw.createdAt ? raw.createdAt : typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : `${day}T00:00:00`;
+  return {
+    id: typeof raw.id === "string" && raw.id ? raw.id : `legacy:${day}:${index}`,
+    workspaceId: typeof raw.workspaceId === "string" && raw.workspaceId ? raw.workspaceId : void 0,
+    text: text2,
+    createdAt: created,
+    updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : created
+  };
+}
+__name(normalizeEntry, "normalizeEntry");
 function migrateState(saved) {
   const raw = saved && typeof saved === "object" ? saved : {};
   const version = typeof raw.version === "number" ? raw.version : 1;
@@ -8980,12 +9009,16 @@ function migrateState(saved) {
   const notes = {};
   let changed = version !== STATE_VERSION;
   for (const [day, value] of Object.entries(rawNotes)) {
-    if (isDayNote(value)) {
-      notes[day] = { "": value };
-      changed = true;
+    let list = [];
+    if (Array.isArray(value)) {
+      list = value.map((entry, index) => normalizeEntry(day, entry, index)).filter((entry) => entry !== null);
+    } else if (isLegacyNote(value)) {
+      const entry = legacyEntry(day, "", value);
+      if (entry) list = [entry];
     } else if (value && typeof value === "object") {
-      notes[day] = value;
+      list = Object.entries(value).map(([scope, note]) => legacyEntry(day, scope, note)).filter((entry) => entry !== null);
     }
+    if (list.length) notes[day] = list.sort(byCreatedAt);
   }
   const rawCompleted = raw.completedAt && typeof raw.completedAt === "object" ? raw.completedAt : {};
   const completedAt = version < STATE_VERSION ? migrateCompletions(items, rawCompleted) : rawCompleted;
@@ -9063,7 +9096,7 @@ function buildDayPage(items, runs, notes, completedAt, day) {
   const byTime = /* @__PURE__ */ __name((a, b) => (a.at ?? "") < (b.at ?? "") ? -1 : (a.at ?? "") > (b.at ?? "") ? 1 : 0, "byTime");
   planned.sort(byTime);
   done.sort(byTime);
-  return { day, planned, done, missed, notes: notes[day] ?? {} };
+  return { day, planned, done, missed, notes: notes[day] ?? [] };
 }
 __name(buildDayPage, "buildDayPage");
 
@@ -9089,10 +9122,17 @@ function buildActivity(items, runs, notes, completedAt) {
       allDay: Boolean(item.allDay)
     });
   }
-  for (const [day, scopes] of Object.entries(notes)) {
-    for (const [scope, note] of Object.entries(scopes)) {
+  for (const [day, list] of Object.entries(notes)) {
+    for (const note of list) {
       if (!note.text.trim() || !note.updatedAt) continue;
-      entries.push({ kind: "note", at: note.updatedAt, day, scope, text: note.text });
+      entries.push({
+        kind: "note",
+        at: note.updatedAt,
+        day,
+        scope: note.workspaceId ?? "",
+        noteId: note.id,
+        text: note.text
+      });
     }
   }
   entries.sort((a, b) => {
@@ -9165,6 +9205,7 @@ function toViewItem(item, now2) {
     id: item.id,
     title: item.title,
     note: item.note,
+    createdAt: item.createdAt,
     start: item.start,
     end: item.end,
     allDay: Boolean(item.allDay),
@@ -9184,8 +9225,8 @@ __name(toViewItem, "toViewItem");
 function knownWorkspaces() {
   const ids = /* @__PURE__ */ new Set();
   for (const item of state.items) if (item.workspaceId) ids.add(item.workspaceId);
-  for (const scopes of Object.values(state.notes)) {
-    for (const key of Object.keys(scopes)) if (key) ids.add(key);
+  for (const list of Object.values(state.notes)) {
+    for (const note of list) if (note.workspaceId) ids.add(note.workspaceId);
   }
   return [...ids].sort();
 }
@@ -9216,10 +9257,7 @@ function scopedDayPage(day, workspaceId, all) {
   const page = dayPage(day);
   if (all) return page;
   const keep = /* @__PURE__ */ __name((e) => !e.workspaceId || e.workspaceId === workspaceId, "keep");
-  const notes = {};
-  for (const [scope, note] of Object.entries(page.notes)) {
-    if (!scope || scope === workspaceId) notes[scope] = note;
-  }
+  const notes = page.notes.filter((note) => !note.workspaceId || note.workspaceId === workspaceId);
   return { ...page, planned: page.planned.filter(keep), done: page.done.filter(keep), notes };
 }
 __name(scopedDayPage, "scopedDayPage");
@@ -9247,7 +9285,11 @@ function occurrencesBetween(from, to) {
 }
 __name(occurrencesBetween, "occurrencesBetween");
 function noteLines(page) {
-  return Object.entries(page.notes).filter(([, n]) => Boolean(n.text?.trim())).sort(([a], [b]) => a < b ? -1 : 1).map(([scope, n]) => `${scope ? `[${workspaceLabel(scope)}] ` : ""}${n.text.trim()}`);
+  return page.notes.filter((n) => Boolean(n.text?.trim())).sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0).map((n) => {
+    const scope = n.workspaceId ? `[${workspaceLabel(n.workspaceId)}] ` : "";
+    const when = formatTime(new Date(n.createdAt));
+    return `${scope}${when} ${n.text.trim()}`;
+  });
 }
 __name(noteLines, "noteLines");
 function render(truncated = []) {
@@ -9307,6 +9349,14 @@ function record(run, status, firedAt, detail) {
 __name(record, "record");
 function agentMessage(item, prompt) {
   const details = item.note?.trim();
+  const instruction = prompt.trim();
+  if (!instruction) {
+    const task = `\u3010\u4EFB\u52A1\u3011${item.title}`;
+    return details ? `${task}
+
+\u3010\u8BE6\u60C5\u3011
+${details}` : task;
+  }
   if (!details) return prompt;
   return `\u3010\u4EFB\u52A1\u3011${item.title}
 
@@ -9501,6 +9551,12 @@ function repeatSpec(value) {
   );
 }
 __name(repeatSpec, "repeatSpec");
+var RANGE_LABEL = {
+  today: "\u4ECA\u5929",
+  week: "\u672C\u5468",
+  undated: "\u672A\u6392\u671F",
+  all: "\u5168\u90E8"
+};
 async function onTool(name, params, _context, call = {}) {
   const p = params ?? {};
   const workspaceId = call.workspaceId;
@@ -9547,7 +9603,7 @@ async function onTool(name, params, _context, call = {}) {
       render();
       const lines = [`\u5DF2\u8BB0\u4E0B\uFF1A${item.title}`];
       if (echo) lines.push(`\u65F6\u95F4\uFF1A${echo}${p.when && !String(p.when).match(/^\d{4}-/) ? `\uFF08${FREE_TEXT_HINT}\uFF09` : ""}`);
-      else lines.push("\u65F6\u95F4\uFF1A\u65E0\uFF08\u7EAF\u5F85\u529E\uFF09");
+      else lines.push("\u65F6\u95F4\uFF1A\u65E0\uFF08\u5DF2\u653E\u8FDB\u672A\u6392\u671F\uFF09");
       if (item.rrule) lines.push(`\u91CD\u590D\uFF1A${describeRepeat(item.rrule)}`);
       lines.push(`\u5F52\u5C5E\uFF1A${item.workspaceId ? workspaceLabel(item.workspaceId) : "\u5168\u5C40"}`);
       for (const t of item.triggers) lines.push(`\u89E6\u53D1\uFF1A${describeTrigger(t)}`);
@@ -9562,7 +9618,7 @@ async function onTool(name, params, _context, call = {}) {
               props: {
                 items: [
                   ["\u4E8B\u9879", item.title],
-                  ...echo ? [["\u65F6\u95F4", echo]] : [],
+                  ["\u65F6\u95F4", echo || "\u672A\u6392\u671F\uFF08\u65E0\u65E5\u671F\uFF09"],
                   ["\u5F52\u5C5E", item.workspaceId ? workspaceLabel(item.workspaceId) : "\u5168\u5C40"],
                   ...item.rrule ? [["\u91CD\u590D", describeRepeat(item.rrule)]] : [],
                   ...item.triggers.map((t) => ["\u89E6\u53D1", describeTrigger(t)])
@@ -9614,38 +9670,69 @@ ${lines.join("\n")}`);
       if (Number.isNaN(dayStart(day).getTime())) throw new Error("\u65E5\u671F\u8981\u5199\u6210 2026-09-30 \u8FD9\u6837");
       const body = String(p.text ?? "").trim();
       if (!body) throw new Error("\u6CA1\u7ED9\u8981\u5199\u7684\u5185\u5BB9");
-      const mode = p.mode === "replace" ? "replace" : "append";
-      const scopeKey = wantsGlobal(p.scope) ? "" : workspaceId ?? "";
-      const existing = state.notes[day]?.[scopeKey]?.text ?? "";
-      const next = mode === "replace" || !existing.trim() ? body : `${existing}
+      const mode = p.mode === "replace" ? "replace" : p.mode === "new" ? "new" : "append";
+      const scopeKey = wantsGlobal(p.scope) ? void 0 : workspaceId ?? void 0;
+      const now2 = toLocalIso(/* @__PURE__ */ new Date());
+      const list = state.notes[day] ?? [];
+      const matching = list.filter((n) => (n.workspaceId ?? void 0) === scopeKey).sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
+      const latest = matching[matching.length - 1];
+      let target;
+      let verb;
+      if (!latest || mode === "new") {
+        target = {
+          id: newId("n"),
+          workspaceId: scopeKey,
+          text: body,
+          createdAt: now2,
+          updatedAt: now2
+        };
+        state.notes[day] = [...list, target];
+        verb = "\u65B0\u589E\u4E86\u4E00\u6761\u7B14\u8BB0";
+      } else if (mode === "replace") {
+        target = { ...latest, text: body, updatedAt: now2 };
+        state.notes[day] = list.map((n) => n.id === latest.id ? target : n);
+        verb = `\u8986\u76D6\u4E86 ${formatTime(new Date(latest.createdAt))} \u90A3\u6761\u7B14\u8BB0`;
+      } else {
+        target = { ...latest, text: `${latest.text}
 
-${body}`;
-      state.notes[day] = {
-        ...state.notes[day] ?? {},
-        [scopeKey]: { text: next, updatedAt: toLocalIso(/* @__PURE__ */ new Date()) }
-      };
+${body}`, updatedAt: now2 };
+        state.notes[day] = list.map((n) => n.id === latest.id ? target : n);
+        verb = `\u8FFD\u52A0\u5230 ${formatTime(new Date(latest.createdAt))} \u90A3\u6761\u7B14\u8BB0`;
+      }
       await save();
       render();
       return text(
-        `\u5DF2\u5199\u5165 ${day} \u7684\u7B14\u8BB0${scopeKey ? `\uFF08${workspaceLabel(scopeKey)}\uFF09` : "\uFF08\u5168\u5C40\uFF09"}${mode === "replace" && existing.trim() ? "\uFF0C\u8986\u76D6\u4E86\u539F\u6765\u7684\u5185\u5BB9" : ""}\u3002
-\u73B0\u5728\u8FD9\u4E00\u5929\u662F\uFF1A
-${next}`
+        `\u5DF2\u5199\u5165 ${day} \u7684\u7B14\u8BB0${scopeKey ? `\uFF08${workspaceLabel(scopeKey)}\uFF09` : "\uFF08\u5168\u5C40\uFF09"}\uFF1A${verb}\u3002
+\u8FD9\u4E00\u5929\u73B0\u5728\u6709 ${state.notes[day]?.length ?? 0} \u6761\u7B14\u8BB0\u3002
+\u8FD9\u4E00\u6761\u73B0\u5728\u662F\uFF1A
+${target.text}`
       );
     }
     case "item_list": {
       const now2 = /* @__PURE__ */ new Date();
       const range = String(p.range ?? "week");
       const all = wantsAll(p.scope);
-      let items = itemsInScope(workspaceId, all);
+      const scoped = itemsInScope(workspaceId, all);
+      let items = scoped;
       if (range === "today") {
         const today2 = dayKey(now2);
         items = items.filter((i) => i.start && dayKey(new Date(i.start)) === today2);
       } else if (range === "week") {
         const end = new Date(now2.getTime() + 7 * 864e5);
         items = items.filter((i) => i.start && new Date(i.start) <= end);
+      } else if (range === "undated") {
+        items = items.filter((i) => !i.start);
       }
-      if (items.length === 0) return text("\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4E8B\u9879\u3002");
-      const lines = items.sort((a, b) => (a.start ?? "9999") < (b.start ?? "9999") ? -1 : 1).map((i) => {
+      const backlogOpen = scoped.filter((i) => !i.start && !toViewItem(i, now2).done).length;
+      const footer = (range === "today" || range === "week") && backlogOpen > 0 ? `
+\u53E6\u6709 ${backlogOpen} \u6761\u672A\u6392\u671F\uFF08range: "undated" \u53EF\u67E5\u770B\uFF09\u3002` : "";
+      if (items.length === 0) return text("\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4E8B\u9879\u3002" + footer);
+      const lines = items.sort((a, b) => {
+        const as = a.start ?? "9999";
+        const bs = b.start ?? "9999";
+        if (as !== bs) return as < bs ? -1 : 1;
+        return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+      }).map((i) => {
         const v = toViewItem(i, now2);
         const mark = v.done ? "\u2713" : "\u25CB";
         const rep = i.rrule ? ` \u21BB${describeRepeat(i.rrule)}` : "";
@@ -9655,8 +9742,9 @@ ${next}`
       });
       const open = items.filter((i) => !toViewItem(i, now2).done).length;
       const where = all ? "\u5168\u90E8\u5DE5\u4F5C\u533A" : `${workspaceId ? workspaceLabel(workspaceId) : "\u5168\u5C40"} \u53CA\u5168\u5C40`;
-      return text(`\u4E8B\u9879\uFF08\u8303\u56F4\uFF1A${range}\uFF0C${where}\uFF0C${open} \u9879\u672A\u5B8C\u6210\uFF09\uFF1A
-${lines.join("\n")}`);
+      const rangeLabel = RANGE_LABEL[range] ?? range;
+      return text(`\u4E8B\u9879\uFF08\u8303\u56F4\uFF1A${rangeLabel}\uFF0C${where}\uFF0C${open} \u9879\u672A\u5B8C\u6210\uFF09\uFF1A
+${lines.join("\n")}${footer}`);
     }
     case "item_update": {
       const item = findByTitle(String(p.title ?? ""), itemsInScope(workspaceId, wantsAll(p.scope)), true);
@@ -9729,26 +9817,107 @@ async function onUiRequest(method, params) {
      * Reaching for a text field and wiping what someone wrote about their day
      * is not a failure mode worth leaving to a default.
      */
-    case "day.note.set": {
-      const day = String(params?.day ?? dayKey(/* @__PURE__ */ new Date()));
+    /**
+     * Create or update one note. No `id` = a new note; an existing `id` may
+     * also change day/workspace, which moves it. An empty `text` on an
+     * existing note deletes it, kept as a safety net for older callers.
+     */
+    case "note.save": {
       const text2 = String(params?.text ?? "");
-      const mode = params?.mode === "replace" ? "replace" : "append";
-      const scopeKey = typeof params?.workspaceId === "string" && params.workspaceId ? params.workspaceId : "";
-      const dayNotes = state.notes[day] ?? {};
-      const existing = dayNotes[scopeKey]?.text ?? "";
-      const next = mode === "replace" || !existing.trim() ? text2 : `${existing}
-
-${text2}`;
-      if (next.trim()) {
-        state.notes[day] = { ...dayNotes, [scopeKey]: { text: next, updatedAt: toLocalIso(/* @__PURE__ */ new Date()) } };
+      const id = typeof params?.id === "string" && params.id ? params.id : void 0;
+      const now2 = toLocalIso(/* @__PURE__ */ new Date());
+      if (!id) {
+        const day2 = String(params?.day ?? dayKey(/* @__PURE__ */ new Date()));
+        if (Number.isNaN(dayStart(day2).getTime())) throw new Error("\u65E5\u671F\u8981\u5199\u6210 2026-09-30 \u8FD9\u6837");
+        if (!text2.trim()) throw new Error("\u5199\u70B9\u4E1C\u897F\u518D\u4FDD\u5B58");
+        const note = {
+          id: newId("n"),
+          workspaceId: typeof params?.workspaceId === "string" && params.workspaceId ? params.workspaceId : void 0,
+          text: text2,
+          createdAt: now2,
+          updatedAt: now2
+        };
+        state.notes[day2] = [...state.notes[day2] ?? [], note];
+        await save();
+        render();
+        return { ok: true, id: note.id, day: day2 };
+      }
+      let foundDay;
+      let found;
+      for (const [day2, list] of Object.entries(state.notes)) {
+        const hit = list.find((note) => note.id === id);
+        if (hit) {
+          foundDay = day2;
+          found = hit;
+          break;
+        }
+      }
+      if (!found || !foundDay) throw new Error("\u6CA1\u6709\u8FD9\u6761\u7B14\u8BB0");
+      const day = typeof params?.day === "string" && params.day ? String(params.day) : foundDay;
+      if (Number.isNaN(dayStart(day).getTime())) throw new Error("\u65E5\u671F\u8981\u5199\u6210 2026-09-30 \u8FD9\u6837");
+      const source = state.notes[foundDay] ?? [];
+      if (!text2.trim()) {
+        const rest = source.filter((note) => note.id !== id);
+        if (rest.length) state.notes[foundDay] = rest;
+        else delete state.notes[foundDay];
+        await save();
+        render();
+        return { ok: true, deleted: true, id, day: foundDay };
+      }
+      const noteWorkspace = params?.workspaceId === void 0 ? found.workspaceId : typeof params.workspaceId === "string" && params.workspaceId ? params.workspaceId : void 0;
+      const updated = { ...found, workspaceId: noteWorkspace, text: text2, updatedAt: now2 };
+      if (day !== foundDay) {
+        const rest = source.filter((note) => note.id !== id);
+        if (rest.length) state.notes[foundDay] = rest;
+        else delete state.notes[foundDay];
+        state.notes[day] = [...state.notes[day] ?? [], updated];
       } else {
-        delete dayNotes[scopeKey];
-        if (Object.keys(dayNotes).length > 0) state.notes[day] = dayNotes;
-        else delete state.notes[day];
+        state.notes[foundDay] = source.map((note) => note.id === id ? updated : note);
       }
       await save();
       render();
-      return { ok: true, day, workspaceId: scopeKey, text: next };
+      return { ok: true, id, day };
+    }
+    /** Remove a note and hand back enough to undo it, like `item.remove`. */
+    case "note.remove": {
+      const id = String(params?.id ?? "");
+      for (const [day, list] of Object.entries(state.notes)) {
+        const note = list.find((entry) => entry.id === id);
+        if (!note) continue;
+        const rest = list.filter((entry) => entry.id !== id);
+        if (rest.length) state.notes[day] = rest;
+        else delete state.notes[day];
+        await save();
+        render();
+        return { ok: true, day, note };
+      }
+      return { ok: true };
+    }
+    /** Put back a note snapshot returned by `note.remove`. */
+    case "note.restore": {
+      const day = String(params?.day ?? "");
+      const raw = params?.note;
+      if (!day || !raw || typeof raw !== "object" || typeof raw.id !== "string") {
+        throw new Error("\u6CA1\u6709\u53EF\u6062\u590D\u7684\u7B14\u8BB0");
+      }
+      const snapshot = raw;
+      const exists = Object.values(state.notes).some(
+        (list) => list.some((note) => note.id === snapshot.id)
+      );
+      if (!exists) {
+        const now2 = toLocalIso(/* @__PURE__ */ new Date());
+        const note = {
+          id: snapshot.id,
+          workspaceId: snapshot.workspaceId || void 0,
+          text: String(snapshot.text ?? ""),
+          createdAt: typeof snapshot.createdAt === "string" && snapshot.createdAt ? snapshot.createdAt : now2,
+          updatedAt: typeof snapshot.updatedAt === "string" && snapshot.updatedAt ? snapshot.updatedAt : now2
+        };
+        state.notes[day] = [...state.notes[day] ?? [], note];
+      }
+      await save();
+      render();
+      return { ok: true, id: snapshot.id };
     }
     /** Occurrences for the month grid. The panel cannot expand RRULEs itself. */
     case "month.get": {
@@ -9780,12 +9949,61 @@ ${text2}`;
       render();
       return { ok: true, id: item.id };
     }
+    /**
+     * Remove an item, handing the panel back enough to undo it.
+     *
+     * The quick-delete affordance hides the row immediately and offers 5
+     * seconds of undo, so the deletion must be reversible exactly: besides the
+     * item itself, `completedAt` is snapshotted before `pruneCompletions` drops
+     * it — otherwise an undone completion would lose the day it happened on.
+     */
     case "item.remove": {
-      state.items = state.items.filter((i) => i.id !== String(params?.id));
+      const id = String(params?.id);
+      const item = state.items.find((i) => i.id === id);
+      if (!item) return { ok: true };
+      const completedAt = {};
+      for (const [key, at] of Object.entries(state.completedAt)) {
+        if (key.startsWith(`${id}|`)) completedAt[key] = at;
+      }
+      state.items = state.items.filter((i) => i.id !== id);
       pruneCompletions();
       await save();
       render();
-      return { ok: true };
+      return { ok: true, item, completedAt };
+    }
+    /** Put back a snapshot returned by `item.remove` — the undo half. */
+    case "item.restore": {
+      const raw = params?.item;
+      if (!raw || typeof raw !== "object" || typeof raw.id !== "string") {
+        throw new Error("\u6CA1\u6709\u53EF\u6062\u590D\u7684\u4E8B\u9879");
+      }
+      const snapshot = raw;
+      if (state.items.some((i) => i.id === snapshot.id)) {
+        return { ok: true, id: snapshot.id };
+      }
+      const item = {
+        id: snapshot.id,
+        title: String(snapshot.title ?? ""),
+        note: snapshot.note === void 0 ? void 0 : String(snapshot.note),
+        createdAt: typeof snapshot.createdAt === "string" ? snapshot.createdAt : toLocalIso(/* @__PURE__ */ new Date()),
+        workspaceId: snapshot.workspaceId || void 0,
+        start: snapshot.start || void 0,
+        end: snapshot.end || void 0,
+        allDay: Boolean(snapshot.allDay),
+        rrule: snapshot.rrule || void 0,
+        completions: Array.isArray(snapshot.completions) ? snapshot.completions : [],
+        triggers: Array.isArray(snapshot.triggers) ? snapshot.triggers : []
+      };
+      state.items = [...state.items, item];
+      const stamps = params?.completedAt;
+      if (stamps && typeof stamps === "object") {
+        for (const [key, at] of Object.entries(stamps)) {
+          if (typeof at === "string" && key.startsWith(`${item.id}|`)) state.completedAt[key] = at;
+        }
+      }
+      await save();
+      render();
+      return { ok: true, id: item.id };
     }
     case "item.toggle": {
       const item = state.items.find((i) => i.id === String(params?.id));

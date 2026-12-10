@@ -2,7 +2,7 @@
   "name": "com.pi.tasks",
   "version": "0.4.1",
   "private": true,
-  "description": "日程本 — 任务 / 待办 / 每日笔记。到点提醒或让 agent 干活，每天写一条待办和一段 Markdown 笔记",
+  "description": "日程本 — 任务 / 待办 / 每日笔记。任务到点让 agent 按详情执行，每天写待办和多条 Markdown 笔记",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-backend.mjs && node scripts/build-panel.mjs",

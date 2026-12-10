@@ -25,7 +25,7 @@ export type ActivityEntry =
       hasTime: boolean;
       allDay: boolean;
     }
-  | { kind: 'note'; at: string; day: string; scope: string; text: string };
+  | { kind: 'note'; at: string; day: string; scope: string; noteId: string; text: string };
 
 /** Enough to fill the sheet many times over; keeps every view push cheap. */
 const MAX_ENTRIES = 300;
@@ -33,7 +33,7 @@ const MAX_ENTRIES = 300;
 export function buildActivity(
   items: Item[],
   runs: RunRecord[],
-  notes: Record<string, Record<string, DayNote>>,
+  notes: Record<string, DayNote[]>,
   completedAt: Record<string, string>,
 ): ActivityEntry[] {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -60,10 +60,17 @@ export function buildActivity(
     });
   }
 
-  for (const [day, scopes] of Object.entries(notes)) {
-    for (const [scope, note] of Object.entries(scopes)) {
+  for (const [day, list] of Object.entries(notes)) {
+    for (const note of list) {
       if (!note.text.trim() || !note.updatedAt) continue;
-      entries.push({ kind: 'note', at: note.updatedAt, day, scope, text: note.text });
+      entries.push({
+        kind: 'note',
+        at: note.updatedAt,
+        day,
+        scope: note.workspaceId ?? '',
+        noteId: note.id,
+        text: note.text,
+      });
     }
   }
 

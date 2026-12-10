@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import type { ActivityEntry } from '../../core/activity.js';
 import type { DayNote, RunRecord } from '../../core/types.js';
 import type { ViewItem, Views } from '../../core/view.js';
-import { addDays, dayKey, dayStart, formatDay, formatWhen, weekdayLabel, workspaceLabel } from '../../core/time.js';
+import { addDays, dayKey, dayStart, formatDay, formatTime, formatWhen, weekdayLabel, workspaceLabel } from '../../core/time.js';
 import { stripMarkdown } from '../../core/markdown.js';
 import { CheckIcon, CloseIcon, NoteIcon, SearchIcon } from './icons.js';
 
@@ -64,7 +64,7 @@ export function FindSheet({
   currentWorkspaceId: string | null;
   onClose: () => void;
   onOpenItem: (item: ViewItem) => void;
-  onOpenNote: (day: string, workspaceId: string) => void;
+  onOpenNote: (day: string, noteId: string) => void;
   onRerun: (key: string) => void;
   onDismiss: (key: string) => void;
   onClearRuns: () => void;
@@ -97,18 +97,21 @@ export function FindSheet({
 
   const noteHits = useMemo(() => {
     if (!needle) return [];
-    const hits: Array<{ day: string; scope: string; note: DayNote }> = [];
-    for (const [day, scopes] of Object.entries(view.notes)) {
+    const hits: Array<{ day: string; note: DayNote }> = [];
+    for (const [day, list] of Object.entries(view.notes)) {
       const date = dayStart(day);
       const dateText = `${day} ${formatDay(date)} ${weekdayLabel(date)}`.toLowerCase();
       const matchDate = dateText.includes(needle);
-      for (const [scope, note] of Object.entries(scopes)) {
+      for (const note of list) {
         const plain = stripMarkdown(note.text);
         if (!plain) continue;
-        if (matchDate || plain.toLowerCase().includes(needle)) hits.push({ day, scope, note });
+        if (matchDate || plain.toLowerCase().includes(needle)) hits.push({ day, note });
       }
     }
-    hits.sort((a, b) => (a.day < b.day ? 1 : -1));
+    hits.sort((a, b) => {
+      if (a.day !== b.day) return a.day < b.day ? 1 : -1;
+      return a.note.createdAt < b.note.createdAt ? 1 : -1;
+    });
     return hits.slice(0, 50);
   }, [view.notes, needle]);
 
@@ -266,11 +269,11 @@ export function FindSheet({
                     <div className="search-sec-hd">笔记 {noteHits.length}</div>
                     {noteHits.map((hit) => (
                       <NoteHit
-                        key={`${hit.day}|${hit.scope}`}
+                        key={`${hit.day}|${hit.note.id}`}
                         hit={hit}
                         needle={needle}
                         currentWorkspaceId={currentWorkspaceId}
-                        onOpen={() => onOpenNote(hit.day, hit.scope)}
+                        onOpen={() => onOpenNote(hit.day, hit.note.id)}
                       />
                     ))}
                   </div>
@@ -402,7 +405,7 @@ function NoteHit({
   currentWorkspaceId,
   onOpen,
 }: {
-  hit: { day: string; scope: string; note: DayNote };
+  hit: { day: string; note: DayNote };
   needle: string;
   currentWorkspaceId: string | null;
   onOpen: () => void;
@@ -414,12 +417,15 @@ function NoteHit({
       </span>
       <span className="search-main">
         <span className="search-title">
-          {formatDay(dayStart(hit.day))} {weekdayLabel(dayStart(hit.day))}
+          {formatDay(dayStart(hit.day))} {weekdayLabel(dayStart(hit.day))} ·{' '}
+          {formatTime(new Date(hit.note.createdAt))}
         </span>
         <span className="search-snippet">{snippet(stripMarkdown(hit.note.text), needle)}</span>
       </span>
-      {hit.scope !== (currentWorkspaceId ?? '') && (
-        <span className="search-scope">{hit.scope ? workspaceLabel(hit.scope) : '全局'}</span>
+      {(hit.note.workspaceId ?? '') !== (currentWorkspaceId ?? '') && (
+        <span className="search-scope">
+          {hit.note.workspaceId ? workspaceLabel(hit.note.workspaceId) : '全局'}
+        </span>
       )}
     </button>
   );
@@ -490,7 +496,7 @@ function ActivityRow({
   needle: string;
   currentWorkspaceId: string | null;
   onOpenItem: (item: ViewItem) => void;
-  onOpenNote: (day: string, workspaceId: string) => void;
+  onOpenNote: (day: string, noteId: string) => void;
   onRerun: (key: string) => void;
 }) {
   if (entry.kind === 'run') {
@@ -529,8 +535,10 @@ function ActivityRow({
       <span className="find-ico" aria-hidden="true">
         <NoteIcon />
       </span>
-      <button className="find-main" onClick={() => onOpenNote(entry.day, entry.scope)}>
-        <span className="find-title">笔记 · {formatDay(dayStart(entry.day))}</span>
+      <button className="find-main" onClick={() => onOpenNote(entry.day, entry.noteId)}>
+        <span className="find-title">
+          笔记 · {formatDay(dayStart(entry.day))} · {formatTime(new Date(entry.at))}
+        </span>
         <span className="find-snippet">{snippet(stripMarkdown(entry.text), needle)}</span>
         {entry.scope !== (currentWorkspaceId ?? '') && (
           <span className="find-meta">{entry.scope ? workspaceLabel(entry.scope) : '全局'}</span>
@@ -543,7 +551,7 @@ function ActivityRow({
 function activityKey(entry: ActivityEntry): string {
   if (entry.kind === 'run') return `run|${entry.run.key}`;
   if (entry.kind === 'completed') return `done|${entry.itemId}|${entry.at}`;
-  return `note|${entry.day}|${entry.scope}|${entry.at}`;
+  return `note|${entry.noteId}`;
 }
 
 function dayLabel(day: string, now: Date): string {

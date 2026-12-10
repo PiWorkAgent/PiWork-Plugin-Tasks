@@ -36,6 +36,7 @@ import {
   dayStart,
   formatWhen,
   formatMonth,
+  formatTime,
   toLocalIso,
   weekdayLabel,
   workspaceLabel,
@@ -138,6 +139,7 @@ function toViewItem(item: Item, now: Date): ViewItem {
     id: item.id,
     title: item.title,
     note: item.note,
+    createdAt: item.createdAt,
     start: item.start,
     end: item.end,
     allDay: Boolean(item.allDay),
@@ -162,8 +164,8 @@ function toViewItem(item: Item, now: Date): ViewItem {
 function knownWorkspaces(): string[] {
   const ids = new Set<string>();
   for (const item of state.items) if (item.workspaceId) ids.add(item.workspaceId);
-  for (const scopes of Object.values(state.notes)) {
-    for (const key of Object.keys(scopes)) if (key) ids.add(key);
+  for (const list of Object.values(state.notes)) {
+    for (const note of list) if (note.workspaceId) ids.add(note.workspaceId);
   }
   return [...ids].sort();
 }
@@ -202,10 +204,7 @@ function scopedDayPage(day: string, workspaceId: string | undefined, all: boolea
   const page = dayPage(day);
   if (all) return page;
   const keep = (e: { workspaceId?: string }): boolean => !e.workspaceId || e.workspaceId === workspaceId;
-  const notes: Record<string, DayNote> = {};
-  for (const [scope, note] of Object.entries(page.notes)) {
-    if (!scope || scope === workspaceId) notes[scope] = note;
-  }
+  const notes = page.notes.filter((note) => !note.workspaceId || note.workspaceId === workspaceId);
   return { ...page, planned: page.planned.filter(keep), done: page.done.filter(keep), notes };
 }
 
@@ -242,10 +241,14 @@ function occurrencesBetween(from: Date, to: Date): Record<string, MonthOccurrenc
 
 /** A day's written notes, each labelled with the workspace it came from. */
 function noteLines(page: DayPage): string[] {
-  return Object.entries(page.notes)
-    .filter(([, n]) => Boolean(n.text?.trim()))
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([scope, n]) => `${scope ? `[${workspaceLabel(scope)}] ` : ''}${n.text.trim()}`);
+  return page.notes
+    .filter((n) => Boolean(n.text?.trim()))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
+    .map((n) => {
+      const scope = n.workspaceId ? `[${workspaceLabel(n.workspaceId)}] ` : '';
+      const when = formatTime(new Date(n.createdAt));
+      return `${scope}${when} ${n.text.trim()}`;
+    });
 }
 
 function render(truncated: string[] = []): void {
@@ -341,6 +344,14 @@ function record(
  */
 function agentMessage(item: Item, prompt: string): string {
   const details = item.note?.trim();
+  const instruction = prompt.trim();
+  // The panel no longer stores a separate prompt: an empty one means "the
+  // task's 详情 is the instruction". Tasks created by the agent tool still
+  // carry their own prompt, and keep the two-part message below.
+  if (!instruction) {
+    const task = `【任务】${item.title}`;
+    return details ? `${task}\n\n【详情】\n${details}` : task;
+  }
   if (!details) return prompt;
   return `【任务】${item.title}\n\n【详情】\n${details}\n\n【要你做的事】\n${prompt}`;
 }
@@ -638,6 +649,14 @@ function repeatSpec(value: unknown): string | undefined {
   );
 }
 
+/** What each `item_list` range is called back to the user. */
+const RANGE_LABEL: Record<string, string> = {
+  today: '今天',
+  week: '本周',
+  undated: '未排期',
+  all: '全部',
+};
+
 async function onTool(
   name: string,
   params: Record<string, unknown>,
@@ -702,7 +721,7 @@ async function onTool(
 
       const lines = [`已记下：${item.title}`];
       if (echo) lines.push(`时间：${echo}${p.when && !String(p.when).match(/^\d{4}-/) ? `（${FREE_TEXT_HINT}）` : ''}`);
-      else lines.push('时间：无（纯待办）');
+      else lines.push('时间：无（已放进未排期）');
       if (item.rrule) lines.push(`重复：${describeRepeat(item.rrule)}`);
       lines.push(`归属：${item.workspaceId ? workspaceLabel(item.workspaceId) : '全局'}`);
       for (const t of item.triggers) lines.push(`触发：${describeTrigger(t)}`);
@@ -717,7 +736,7 @@ async function onTool(
               props: {
                 items: [
                   ['事项', item.title],
-                  ...(echo ? [['时间', echo]] : []),
+                  ['时间', echo || '未排期（无日期）'],
                   ['归属', item.workspaceId ? workspaceLabel(item.workspaceId) : '全局'],
                   ...(item.rrule ? [['重复', describeRepeat(item.rrule)]] : []),
                   ...item.triggers.map((t) => ['触发', describeTrigger(t)]),
@@ -775,24 +794,45 @@ async function onTool(
       const body = String(p.text ?? '').trim();
       if (!body) throw new Error('没给要写的内容');
 
-      const mode = p.mode === 'replace' ? 'replace' : 'append';
-      // One note per (day, workspace). Writing project B's day must not touch
-      // project A's — they are different sentences about different work.
-      // `body` is Markdown and is stored verbatim; the panel renders it.
-      const scopeKey = wantsGlobal(p.scope) ? '' : (workspaceId ?? '');
-      const existing = state.notes[day]?.[scopeKey]?.text ?? '';
-      const next = mode === 'replace' || !existing.trim() ? body : `${existing}\n\n${body}`;
-      state.notes[day] = {
-        ...(state.notes[day] ?? {}),
-        [scopeKey]: { text: next, updatedAt: toLocalIso(new Date()) },
-      };
+      // `append` (default) continues the newest note for this day/scope;
+      // `new` starts a separate note; `replace` rewrites the newest one.
+      const mode = p.mode === 'replace' ? 'replace' : p.mode === 'new' ? 'new' : 'append';
+      const scopeKey = wantsGlobal(p.scope) ? undefined : (workspaceId ?? undefined);
+      const now = toLocalIso(new Date());
+      const list = state.notes[day] ?? [];
+      const matching = list
+        .filter((n) => (n.workspaceId ?? undefined) === scopeKey)
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+      const latest = matching[matching.length - 1];
+
+      let target: DayNote;
+      let verb: string;
+      if (!latest || mode === 'new') {
+        target = {
+          id: newId('n'),
+          workspaceId: scopeKey,
+          text: body,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.notes[day] = [...list, target];
+        verb = '新增了一条笔记';
+      } else if (mode === 'replace') {
+        target = { ...latest, text: body, updatedAt: now };
+        state.notes[day] = list.map((n) => (n.id === latest.id ? target : n));
+        verb = `覆盖了 ${formatTime(new Date(latest.createdAt))} 那条笔记`;
+      } else {
+        target = { ...latest, text: `${latest.text}\n\n${body}`, updatedAt: now };
+        state.notes[day] = list.map((n) => (n.id === latest.id ? target : n));
+        verb = `追加到 ${formatTime(new Date(latest.createdAt))} 那条笔记`;
+      }
       await save();
       render();
 
       return text(
-        `已写入 ${day} 的笔记${scopeKey ? `（${workspaceLabel(scopeKey)}）` : '（全局）'}` +
-          `${mode === 'replace' && existing.trim() ? '，覆盖了原来的内容' : ''}。\n` +
-          `现在这一天是：\n${next}`,
+        `已写入 ${day} 的笔记${scopeKey ? `（${workspaceLabel(scopeKey)}）` : '（全局）'}：${verb}。\n` +
+          `这一天现在有 ${state.notes[day]?.length ?? 0} 条笔记。\n` +
+          `这一条现在是：\n${target.text}`,
       );
     }
 
@@ -800,18 +840,36 @@ async function onTool(
       const now = new Date();
       const range = String(p.range ?? 'week');
       const all = wantsAll(p.scope);
-      let items = itemsInScope(workspaceId, all);
+      const scoped = itemsInScope(workspaceId, all);
+      let items = scoped;
       if (range === 'today') {
         const today = dayKey(now);
         items = items.filter((i) => i.start && dayKey(new Date(i.start)) === today);
       } else if (range === 'week') {
         const end = new Date(now.getTime() + 7 * 86_400_000);
         items = items.filter((i) => i.start && new Date(i.start) <= end);
+      } else if (range === 'undated') {
+        items = items.filter((i) => !i.start);
       }
-      if (items.length === 0) return text('没有符合条件的事项。');
+
+      // A dated window must not hide the backlog. Capturing without `when` and
+      // reviewing with `today` / `week` used to disagree about where the item
+      // went; the count travels with every dated listing so the agent can offer
+      // to look at it even when the dated list is empty.
+      const backlogOpen = scoped.filter((i) => !i.start && !toViewItem(i, now).done).length;
+      const footer =
+        (range === 'today' || range === 'week') && backlogOpen > 0
+          ? `\n另有 ${backlogOpen} 条未排期（range: "undated" 可查看）。`
+          : '';
+      if (items.length === 0) return text('没有符合条件的事项。' + footer);
 
       const lines = items
-        .sort((a, b) => (a.start ?? '9999') < (b.start ?? '9999') ? -1 : 1)
+        .sort((a, b) => {
+          const as = a.start ?? '9999';
+          const bs = b.start ?? '9999';
+          if (as !== bs) return as < bs ? -1 : 1;
+          return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+        })
         .map((i) => {
           const v = toViewItem(i, now);
           const mark = v.done ? '✓' : '○';
@@ -825,7 +883,8 @@ async function onTool(
         });
       const open = items.filter((i) => !toViewItem(i, now).done).length;
       const where = all ? '全部工作区' : `${workspaceId ? workspaceLabel(workspaceId) : '全局'} 及全局`;
-      return text(`事项（范围：${range}，${where}，${open} 项未完成）：\n${lines.join('\n')}`);
+      const rangeLabel = RANGE_LABEL[range] ?? range;
+      return text(`事项（范围：${rangeLabel}，${where}，${open} 项未完成）：\n${lines.join('\n')}${footer}`);
     }
 
     case 'item_update': {
@@ -908,27 +967,129 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
      * Reaching for a text field and wiping what someone wrote about their day
      * is not a failure mode worth leaving to a default.
      */
-    case 'day.note.set': {
-      const day = String(params?.day ?? dayKey(new Date()));
+    /**
+     * Create or update one note. No `id` = a new note; an existing `id` may
+     * also change day/workspace, which moves it. An empty `text` on an
+     * existing note deletes it, kept as a safety net for older callers.
+     */
+    case 'note.save': {
       const text = String(params?.text ?? '');
-      const mode = params?.mode === 'replace' ? 'replace' : 'append';
-      // `''` is the global scope; the panel passes a workspace id when writing
-      // from a project view. Two scopes never share one block of text.
-      const scopeKey =
-        typeof params?.workspaceId === 'string' && params.workspaceId ? params.workspaceId : '';
-      const dayNotes = state.notes[day] ?? {};
-      const existing = dayNotes[scopeKey]?.text ?? '';
-      const next = mode === 'replace' || !existing.trim() ? text : `${existing}\n\n${text}`;
-      if (next.trim()) {
-        state.notes[day] = { ...dayNotes, [scopeKey]: { text: next, updatedAt: toLocalIso(new Date()) } };
+      const id = typeof params?.id === 'string' && params.id ? params.id : undefined;
+      const now = toLocalIso(new Date());
+
+      if (!id) {
+        const day = String(params?.day ?? dayKey(new Date()));
+        if (Number.isNaN(dayStart(day).getTime())) throw new Error('日期要写成 2026-09-30 这样');
+        if (!text.trim()) throw new Error('写点东西再保存');
+        const note: DayNote = {
+          id: newId('n'),
+          workspaceId:
+            typeof params?.workspaceId === 'string' && params.workspaceId
+              ? params.workspaceId
+              : undefined,
+          text,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.notes[day] = [...(state.notes[day] ?? []), note];
+        await save();
+        render();
+        return { ok: true, id: note.id, day };
+      }
+
+      let foundDay: string | undefined;
+      let found: DayNote | undefined;
+      for (const [day, list] of Object.entries(state.notes)) {
+        const hit = list.find((note) => note.id === id);
+        if (hit) {
+          foundDay = day;
+          found = hit;
+          break;
+        }
+      }
+      if (!found || !foundDay) throw new Error('没有这条笔记');
+
+      const day =
+        typeof params?.day === 'string' && params.day ? String(params.day) : foundDay;
+      if (Number.isNaN(dayStart(day).getTime())) throw new Error('日期要写成 2026-09-30 这样');
+
+      const source = state.notes[foundDay] ?? [];
+      if (!text.trim()) {
+        const rest = source.filter((note) => note.id !== id);
+        if (rest.length) state.notes[foundDay] = rest;
+        else delete state.notes[foundDay];
+        await save();
+        render();
+        return { ok: true, deleted: true, id, day: foundDay };
+      }
+
+      const noteWorkspace =
+        params?.workspaceId === undefined
+          ? found.workspaceId
+          : typeof params.workspaceId === 'string' && params.workspaceId
+            ? params.workspaceId
+            : undefined;
+      const updated: DayNote = { ...found, workspaceId: noteWorkspace, text, updatedAt: now };
+      if (day !== foundDay) {
+        const rest = source.filter((note) => note.id !== id);
+        if (rest.length) state.notes[foundDay] = rest;
+        else delete state.notes[foundDay];
+        state.notes[day] = [...(state.notes[day] ?? []), updated];
       } else {
-        delete dayNotes[scopeKey];
-        if (Object.keys(dayNotes).length > 0) state.notes[day] = dayNotes;
-        else delete state.notes[day];
+        state.notes[foundDay] = source.map((note) => (note.id === id ? updated : note));
       }
       await save();
       render();
-      return { ok: true, day, workspaceId: scopeKey, text: next };
+      return { ok: true, id, day };
+    }
+
+    /** Remove a note and hand back enough to undo it, like `item.remove`. */
+    case 'note.remove': {
+      const id = String(params?.id ?? '');
+      for (const [day, list] of Object.entries(state.notes)) {
+        const note = list.find((entry) => entry.id === id);
+        if (!note) continue;
+        const rest = list.filter((entry) => entry.id !== id);
+        if (rest.length) state.notes[day] = rest;
+        else delete state.notes[day];
+        await save();
+        render();
+        return { ok: true, day, note };
+      }
+      return { ok: true };
+    }
+
+    /** Put back a note snapshot returned by `note.remove`. */
+    case 'note.restore': {
+      const day = String(params?.day ?? '');
+      const raw = params?.note;
+      if (!day || !raw || typeof raw !== 'object' || typeof (raw as DayNote).id !== 'string') {
+        throw new Error('没有可恢复的笔记');
+      }
+      const snapshot = raw as DayNote;
+      const exists = Object.values(state.notes).some((list) =>
+        list.some((note) => note.id === snapshot.id),
+      );
+      if (!exists) {
+        const now = toLocalIso(new Date());
+        const note: DayNote = {
+          id: snapshot.id,
+          workspaceId: snapshot.workspaceId || undefined,
+          text: String(snapshot.text ?? ''),
+          createdAt:
+            typeof snapshot.createdAt === 'string' && snapshot.createdAt
+              ? snapshot.createdAt
+              : now,
+          updatedAt:
+            typeof snapshot.updatedAt === 'string' && snapshot.updatedAt
+              ? snapshot.updatedAt
+              : now,
+        };
+        state.notes[day] = [...(state.notes[day] ?? []), note];
+      }
+      await save();
+      render();
+      return { ok: true, id: snapshot.id };
     }
 
     /** Occurrences for the month grid. The panel cannot expand RRULEs itself. */
@@ -964,12 +1125,64 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
       return { ok: true, id: item.id };
     }
 
+    /**
+     * Remove an item, handing the panel back enough to undo it.
+     *
+     * The quick-delete affordance hides the row immediately and offers 5
+     * seconds of undo, so the deletion must be reversible exactly: besides the
+     * item itself, `completedAt` is snapshotted before `pruneCompletions` drops
+     * it — otherwise an undone completion would lose the day it happened on.
+     */
     case 'item.remove': {
-      state.items = state.items.filter((i) => i.id !== String(params?.id));
+      const id = String(params?.id);
+      const item = state.items.find((i) => i.id === id);
+      if (!item) return { ok: true };
+      const completedAt: Record<string, string> = {};
+      for (const [key, at] of Object.entries(state.completedAt)) {
+        if (key.startsWith(`${id}|`)) completedAt[key] = at;
+      }
+      state.items = state.items.filter((i) => i.id !== id);
       pruneCompletions();
       await save();
       render();
-      return { ok: true };
+      return { ok: true, item, completedAt };
+    }
+
+    /** Put back a snapshot returned by `item.remove` — the undo half. */
+    case 'item.restore': {
+      const raw = params?.item;
+      if (!raw || typeof raw !== 'object' || typeof (raw as Item).id !== 'string') {
+        throw new Error('没有可恢复的事项');
+      }
+      const snapshot = raw as Item;
+      if (state.items.some((i) => i.id === snapshot.id)) {
+        return { ok: true, id: snapshot.id };
+      }
+      const item: Item = {
+        id: snapshot.id,
+        title: String(snapshot.title ?? ''),
+        note: snapshot.note === undefined ? undefined : String(snapshot.note),
+        createdAt:
+          typeof snapshot.createdAt === 'string' ? snapshot.createdAt : toLocalIso(new Date()),
+        workspaceId: snapshot.workspaceId || undefined,
+        start: snapshot.start || undefined,
+        end: snapshot.end || undefined,
+        allDay: Boolean(snapshot.allDay),
+        rrule: snapshot.rrule || undefined,
+        completions: Array.isArray(snapshot.completions) ? snapshot.completions : [],
+        triggers: Array.isArray(snapshot.triggers) ? snapshot.triggers : [],
+      };
+      state.items = [...state.items, item];
+
+      const stamps = params?.completedAt;
+      if (stamps && typeof stamps === 'object') {
+        for (const [key, at] of Object.entries(stamps as Record<string, unknown>)) {
+          if (typeof at === 'string' && key.startsWith(`${item.id}|`)) state.completedAt[key] = at;
+        }
+      }
+      await save();
+      render();
+      return { ok: true, id: item.id };
     }
 
     case 'item.toggle': {

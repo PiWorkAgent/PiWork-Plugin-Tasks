@@ -548,37 +548,50 @@ test('a day page lists the firings that were missed that day', () => {
 
 test('a day page carries the note and marks the day', () => {
   const notes = {
-    '2026-09-30': { '': { text: '今天还行', updatedAt: toLocalIso(at(2026, 9, 30, 22, 0)) } },
+    '2026-09-30': [
+      { id: 'n1', text: '今天还行', createdAt: toLocalIso(at(2026, 9, 30, 22, 0)), updatedAt: toLocalIso(at(2026, 9, 30, 22, 0)) },
+    ],
   };
   const page = buildDayPage([], [], notes, {}, '2026-09-30');
-  assert.equal(page.notes['']?.text, '今天还行');
+  assert.equal(page.notes[0]?.text, '今天还行');
 
   const mark = dayMark(page);
   assert.equal(mark.hasNote, true, 'a day with writing must be findable again');
   // Whitespace is not writing.
   const blank = dayMark(
-    buildDayPage([], [], { '2026-09-30': { '': { text: '   ', updatedAt: '' } } }, {}, '2026-09-30'),
+    buildDayPage(
+      [],
+      [],
+      { '2026-09-30': [{ id: 'n1', text: '   ', createdAt: '', updatedAt: '' }] },
+      {},
+      '2026-09-30',
+    ),
   );
   assert.equal(blank.hasNote, false);
 });
 
-test('a day page keeps each workspace note apart, and marks the day if any has content', () => {
+test('a day page keeps several notes, and marks the day if any has content', () => {
   const notes = {
-    '2026-09-30': {
-      '': { text: '交房租', updatedAt: '' },
-      '/w/a': { text: '改了登录页', updatedAt: '' },
-    },
+    '2026-09-30': [
+      { id: 'n1', text: '交房租', createdAt: '', updatedAt: '' },
+      { id: 'n2', workspaceId: '/w/a', text: '改了登录页', createdAt: '', updatedAt: '' },
+    ],
   };
   const page = buildDayPage([], [], notes, {}, '2026-09-30');
-  assert.equal(page.notes['']?.text, '交房租');
-  assert.equal(page.notes['/w/a']?.text, '改了登录页');
-  assert.equal(dayMark(page).hasNote, true, 'any scope counts as "written about"');
+  assert.equal(page.notes[0]?.text, '交房租');
+  assert.equal(page.notes[1]?.text, '改了登录页');
+  assert.equal(dayMark(page).hasNote, true, 'any note counts as "written about"');
 
   // All-blank notes are not "written about" — the marker means something.
   const blank = buildDayPage(
     [],
     [],
-    { '2026-09-30': { '': { text: ' ', updatedAt: '' }, '/w/a': { text: '\n', updatedAt: '' } } },
+    {
+      '2026-09-30': [
+        { id: 'n1', text: ' ', createdAt: '', updatedAt: '' },
+        { id: 'n2', workspaceId: '/w/a', text: '\n', createdAt: '', updatedAt: '' },
+      ],
+    },
     {},
     '2026-09-30',
   );
@@ -623,8 +636,45 @@ test('v1 notes become the global scope, and the upgrade is recorded', () => {
   assert.equal(state.version, STATE_VERSION);
   // The plugin could not see a workspace before, so guessing one would be
   // inventing history. Global is the only claim the old data supports.
-  assert.equal(state.notes['2026-09-30']?.['']?.text, '以前写的');
+  assert.equal(state.notes['2026-09-30']?.[0]?.text, '以前写的');
+  assert.equal(state.notes['2026-09-30']?.[0]?.workspaceId, undefined);
   assert.equal(state.items[0]?.workspaceId, undefined, 'old items stay global');
+});
+
+test('v2 notes become one entry per scope, and v3 entries are kept as-is', () => {
+  const { state } = migrateState({
+    notes: {
+      '2026-09-30': {
+        '': { text: '交房租', updatedAt: '2026-09-30T10:00:00+08:00' },
+        '/w/a': { text: '改了登录页', updatedAt: '2026-09-30T18:00:00+08:00' },
+      },
+    },
+    items: [],
+    runs: [],
+    completedAt: {},
+  });
+  assert.deepEqual(
+    state.notes['2026-09-30']?.map((n) => [n.workspaceId, n.text]),
+    [
+      [undefined, '交房租'],
+      ['/w/a', '改了登录页'],
+    ],
+  );
+
+  const again = migrateState({
+    ...state,
+    notes: {
+      '2026-09-30': [
+        { id: 'a', text: '第一段', createdAt: '2026-09-30T09:00:00+08:00', updatedAt: '2026-09-30T09:00:00+08:00' },
+        { id: 'b', text: '第二段', createdAt: '2026-09-30T15:00:00+08:00', updatedAt: '2026-09-30T15:00:00+08:00' },
+      ],
+    },
+  });
+  assert.deepEqual(
+    again.state.notes['2026-09-30']?.map((n) => n.text),
+    ['第一段', '第二段'],
+    'several notes on one day survive a load',
+  );
 });
 
 test('migrating an already-migrated store changes nothing', () => {
@@ -636,7 +686,7 @@ test('migrating an already-migrated store changes nothing', () => {
   });
   const again = migrateState(state);
   assert.equal(again.changed, false, 'a second load must not rewrite the store');
-  assert.equal(again.state.notes['2026-09-30']?.['']?.text, 'x');
+  assert.equal(again.state.notes['2026-09-30']?.[0]?.text, 'x');
 });
 
 test('completion timestamps move onto their item, unambiguously', () => {

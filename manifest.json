@@ -1,7 +1,7 @@
 {
   "id": "com.pi.tasks",
   "name": "日程本",
-  "description": "官方插件:任务 / 待办 / 每日笔记 —— 到点提醒或让 agent 干活,每天写一条待办和一段 Markdown 笔记",
+  "description": "官方插件:任务 / 待办 / 每日笔记 —— 任务到点让 agent 按详情执行,每天写待办和多条 Markdown 笔记",
   "version": "0.4.1",
   "apiVersion": 7,
   "engines": {
@@ -25,7 +25,7 @@
     "tools": [
       {
         "name": "item_add",
-        "description": "Add an item to the user's planner. Use it whenever the user asks to remember, schedule or be reminded of something — a task, a meeting, a deadline. Pass `when` for anything with a time, `repeat` for anything recurring, `remindBefore` to notify ahead of time, and `onDue` when the agent itself should do something at that moment. An item with no `when` is a plain to-do with no time at all.",
+        "description": "Add an item to the user's planner. Use it whenever the user asks to remember, schedule or be reminded of something — a task, a meeting, a deadline. Pass `when` for anything with a time, `repeat` for anything recurring, `remindBefore` to notify ahead of time, and `onDue` when the agent itself should do something at that moment. An item with no `when` is a plain to-do with no time at all — it goes to the 未排期 backlog.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -73,7 +73,7 @@
       },
       {
         "name": "item_list",
-        "description": "List the user's items with their times, repeat rules, completion state and next firing time.",
+        "description": "List the user's items with their times, repeat rules, completion state and next firing time. Dated windows (today/week) append a count of undated items waiting in 未排期; use range 'undated' to list the backlog itself.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -82,9 +82,10 @@
               "enum": [
                 "today",
                 "week",
+                "undated",
                 "all"
               ],
-              "description": "Which window to list. Defaults to week."
+              "description": "Which window to list. Defaults to week. 'undated' lists every item with no time — the 未排期 backlog."
             },
             "scope": {
               "type": "string",
@@ -163,7 +164,7 @@
       },
       {
         "name": "day_read",
-        "description": "Read what happened on a day (or a range of days): what was completed, what was planned but not done, which scheduled firings were missed, and anything the user wrote themselves. The user's daily note is Markdown and is returned verbatim. Use it before writing a summary, and whenever the user asks what they did or what they wrote.",
+        "description": "Read what happened on a day (or a range of days): what was completed, what was planned but not done, which scheduled firings were missed, and the notes the user wrote themselves. A day can hold several notes; each is returned with its time and workspace, as Markdown verbatim. Use it before writing a summary, and whenever the user asks what they did or what they wrote.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -192,7 +193,7 @@
       },
       {
         "name": "day_write",
-        "description": "Write the user's own daily note — the Markdown free text shown on that day's page. Use it when the user asks you to write up or tidy their day (e.g. '把今天整理一下'). Markdown is supported and stored verbatim; keep existing formatting intact. By default this APPENDS, so their own words are never lost; only pass mode='replace' when they explicitly ask you to rewrite the entry.",
+        "description": "Write a note on the user's day. Use it when the user asks you to write up or tidy their day (e.g. '把今天整理一下'). Markdown is supported and stored verbatim; keep existing formatting intact. A day can hold several notes. By default this APPENDS to the newest note for that day/scope, so their own words are never lost; pass mode='new' to start a separate note, and only pass mode='replace' when they explicitly ask you to rewrite the newest one.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -207,10 +208,11 @@
             "mode": {
               "type": "string",
               "enum": [
+                "new",
                 "append",
                 "replace"
               ],
-              "description": "Defaults to append. 'replace' discards whatever is already there — confirm with the user first."
+              "description": "Defaults to append. 'new' starts a separate note on the same day. 'replace' rewrites the newest note for that day/scope — confirm with the user first."
             },
             "scope": {
               "type": "string",

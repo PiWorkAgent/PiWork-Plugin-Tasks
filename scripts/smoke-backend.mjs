@@ -202,6 +202,23 @@ check('onDue became an agent trigger', store.tasks.items.at(-1).triggers?.[0]?.a
 const noTime = await callTool('item_add', { title: '读书', when: '' });
 check('an item with no time is allowed', store.tasks.items.at(-1).start === undefined);
 check('an undated item carries no triggers or repeat', store.tasks.items.at(-1).triggers.length === 0);
+check(
+  'item_add says the undated item went to the backlog',
+  /未排期/.test(noTime.content?.[0]?.text ?? ''),
+  noTime.content?.[0]?.text,
+);
+
+const backlog = await callTool('item_list', { range: 'undated' });
+const backlogText = backlog.content?.[0]?.text ?? '';
+check(
+  'item_list range=undated lists the backlog and only the backlog',
+  /读书/.test(backlogText) && !/交周报/.test(backlogText),
+  backlogText,
+);
+
+const datedList = await callTool('item_list', { range: 'week' });
+const datedText = datedList.content?.[0]?.text ?? '';
+check('a dated listing points at the backlog', /另有 1 条未排期/.test(datedText), datedText);
 
 const badRepeat = await callTool('item_add', { title: 'x', repeat: 'every other tuesday' }).catch((e) => ({ error: e.message }));
 check('an unknown repeat is refused with guidance', /daily/.test(badRepeat.error ?? ''), badRepeat.error);
@@ -226,6 +243,31 @@ const row = state.items.find((i) => i.title === '每日站会');
 check('the view carries a next firing time', Boolean(row?.nextFireAt), JSON.stringify(row));
 check('the view describes the repeat', row?.repeatLabel === '每天', row?.repeatLabel);
 
+// ── quick delete + undo (the panel path) ──
+
+const undoVictim = store.tasks.items.find((i) => i.title === '交周报');
+const removedSnap = await uiRequest('item.remove', { id: undoVictim.id });
+check(
+  'item.remove hands back a snapshot for undo',
+  removedSnap?.item?.id === undoVictim.id,
+  JSON.stringify(removedSnap),
+);
+check(
+  'the snapshot carries the completion timestamps',
+  Object.keys(removedSnap?.completedAt ?? {}).length > 0,
+  JSON.stringify(removedSnap?.completedAt),
+);
+await uiRequest('item.restore', { item: removedSnap.item, completedAt: removedSnap.completedAt });
+check('item.restore puts the item back', store.tasks.items.some((i) => i.id === undoVictim.id));
+check(
+  'item.restore keeps the completion timestamps',
+  Object.keys(store.tasks.completedAt ?? {}).some((k) => k.startsWith(`${undoVictim.id}|`)),
+);
+check(
+  'item.restore keeps the done state',
+  store.tasks.items.find((i) => i.id === undoVictim.id)?.completions.length > 0,
+);
+
 const month = await uiRequest('month.get', { year: 2026, month: 8 });
 check('month.get expands recurring items into days', Object.keys(month.byDay ?? {}).length > 0);
 
@@ -241,6 +283,55 @@ check('range.get refuses a range that runs backwards', Boolean(badRange.error));
 
 await uiRequest('item.save', { title: '面板建的', start: '2026-10-01T10:00:00', allDay: false, triggers: [] });
 check('item.save writes through the panel path', store.tasks.items.some((i) => i.title === '面板建的'));
+
+const detailDriven = await uiRequest('item.save', {
+  title: '按详情执行',
+  note: '看 GitHub Trending 并总结今天的项目',
+  start: '2026-10-01T11:00:00+08:00',
+  allDay: false,
+  triggers: [
+    { id: 'tr-detail', offsetMinutes: 0, action: { kind: 'agent', prompt: '' }, enabled: true },
+  ],
+});
+await uiRequest('item.run', { id: detailDriven.id, triggerId: 'tr-detail' });
+const detailSent = sentToChat.at(-1) ?? '';
+check(
+  'an agent trigger with no prompt sends the task detail as the instruction',
+  /【任务】按详情执行/.test(detailSent) &&
+    /看 GitHub Trending/.test(detailSent) &&
+    !/【要你做的事】/.test(detailSent),
+  detailSent,
+);
+await uiRequest('item.remove', { id: detailDriven.id });
+
+// ── notes through the panel interface ──
+
+const note1 = await uiRequest('note.save', { day: '2026-10-03', text: '面板写的第一条' });
+check(
+  'note.save creates a note',
+  Boolean(note1?.id) && (store.tasks.notes['2026-10-03'] ?? []).length === 1,
+  JSON.stringify(note1),
+);
+const note2 = await uiRequest('note.save', { day: '2026-10-03', text: '面板写的第二条' });
+check('note.save creates a second note on the same day', (store.tasks.notes['2026-10-03'] ?? []).length === 2);
+await uiRequest('note.save', { id: note1.id, text: '改过的第一条' });
+check(
+  'note.save updates one note in place',
+  store.tasks.notes['2026-10-03']?.find((n) => n.id === note1.id)?.text === '改过的第一条',
+);
+const removedNote = await uiRequest('note.remove', { id: note2.id });
+check('note.remove hands back a snapshot for undo', removedNote?.note?.id === note2.id);
+check('note.remove removes only that note', (store.tasks.notes['2026-10-03'] ?? []).length === 1);
+await uiRequest('note.restore', { day: removedNote.day, note: removedNote.note });
+check('note.restore puts it back', (store.tasks.notes['2026-10-03'] ?? []).some((n) => n.id === note2.id));
+
+await uiRequest('note.save', { id: note1.id, day: '2026-10-04', text: '搬家的那条' });
+check(
+  'note.save can move a note to another day',
+  (store.tasks.notes['2026-10-04'] ?? []).some((n) => n.id === note1.id) &&
+    !(store.tasks.notes['2026-10-03'] ?? []).some((n) => n.id === note1.id),
+  JSON.stringify(store.tasks.notes),
+);
 
 // ── the daily note (回顾) ──
 
@@ -258,6 +349,14 @@ check(
 const replaced = await callTool('day_write', { day: '2026-09-30', text: '全部重写。', mode: 'replace' });
 const afterReplace = replaced.content?.[0]?.text ?? '';
 check('mode=replace is honoured when explicitly asked for', /全部重写/.test(afterReplace) && !/第一句/.test(afterReplace), afterReplace);
+
+const separate = await callTool('day_write', { day: '2026-09-30', text: '另起一条。', mode: 'new' });
+check(
+  'mode=new starts a separate note on the same day',
+  (store.tasks.notes['2026-09-30'] ?? []).length === 2,
+  JSON.stringify(store.tasks.notes['2026-09-30']),
+);
+check('the separate note is reported back', /另起一条/.test(separate.content?.[0]?.text ?? ''));
 
 const badDay = await callTool('day_write', { day: '下周三', text: 'x' }).catch((e) => ({ error: e.message }));
 check('a malformed day is refused', /2026-09-30/.test(badDay.error ?? ''), badDay.error);
@@ -289,7 +388,7 @@ const markdown = '## 今天的重点\n\n- [ ] 写周报\n- [x] 修 bug\n\n**三�
 await callTool('day_write', { day: '2026-10-02', text: markdown });
 check(
   'day_write stores Markdown verbatim',
-  store.tasks.notes['2026-10-02']?.['']?.text === markdown,
+  store.tasks.notes['2026-10-02']?.[0]?.text === markdown,
   JSON.stringify(store.tasks.notes['2026-10-02']),
 );
 const markdownRead = await callTool('day_read', { day: '2026-10-02' });

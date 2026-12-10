@@ -39,13 +39,13 @@ export interface DayPage {
   /** Firings this day that never happened, still awaiting a decision. */
   missed: RunRecord[];
   /**
-   * What was written that day, per scope: `''` for global, else a workspace id.
+   * What was written that day, in the order it was written.
    *
-   * Kept per scope rather than merged: two projects' notes for the same date
-   * are different sentences about different work, and overwriting one with the
-   * other would be silent data loss.
+   * A day can hold several notes; each carries its own workspace (absent =
+   * global). Two projects' notes for the same date stay separate because they
+   * are different sentences about different work.
    */
-  notes: Record<string, DayNote>;
+  notes: DayNote[];
 }
 
 const MISSED_STATUSES = new Set(['missed', 'undelivered']);
@@ -64,7 +64,7 @@ const MISSED_STATUSES = new Set(['missed', 'undelivered']);
 export function buildDayPage(
   items: Item[],
   runs: RunRecord[],
-  notes: Record<string, Record<string, DayNote>>,
+  notes: Record<string, DayNote[]>,
   completedAt: Record<string, string>,
   day: string,
 ): DayPage {
@@ -122,7 +122,7 @@ export function buildDayPage(
   planned.sort(byTime);
   done.sort(byTime);
 
-  return { day, planned, done, missed, notes: notes[day] ?? {} };
+  return { day, planned, done, missed, notes: notes[day] ?? [] };
 }
 
 /** Appearance of a day in the month grid: how much happened on it. */
@@ -146,7 +146,7 @@ export function dayMark(page: DayPage): DayMark {
     doneCount: page.done.length,
     // Any scope: a day counts as "written about" if any project's note for it
     // has content. The month grid asks "is there something here", not "whose".
-    hasNote: Object.values(page.notes).some((n) => Boolean(n.text?.trim())),
+    hasNote: page.notes.some((n) => Boolean(n.text?.trim())),
     missedCount: page.missed.length,
   };
 }
