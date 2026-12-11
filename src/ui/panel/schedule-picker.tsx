@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { RepeatKind } from '../../core/recur.js';
+import { formatDay, weekdayLabel } from '../../core/time.js';
 import { CheckIcon, Chevron, ClockIcon } from './icons.js';
 
 export const REPEAT_OPTIONS: Array<{ kind: RepeatKind; label: string }> = [
@@ -258,6 +259,12 @@ export function DatePicker({
 
   const today = dayText(new Date());
   const cells = monthCells(view);
+  // Read as a calendar date, not the stored YYYY-MM-DD — the value is an
+  // implementation detail and looks raw in every task/todo/note trigger.
+  const picked = parseDay(value);
+  const dateLabel = Number.isNaN(picked.getTime())
+    ? value
+    : `${formatDay(picked)} ${weekdayLabel(picked)}`;
 
   return (
     <div className={variant === 'field' ? 'sched-picker field-picker' : 'sched-picker'} ref={root}>
@@ -270,7 +277,7 @@ export function DatePicker({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
-        <span>{value}</span>
+        <span>{dateLabel}</span>
       </button>
       {open && !disabled && (
         <div className="sched-menu date-menu" role="dialog" aria-label="选择日期">

@@ -498,9 +498,9 @@ export function Composer({
               onChange={(e) => set('title', e.target.value)}
             />
 
-            <div className="sched">
-              <div className="sched-title">计划时间</div>
-              <div className="sched-row">
+            <FieldRow icon={<CalendarIcon />}>
+              <span className="fld-label">时间</span>
+              <span className="fld-values">
                 <RepeatPicker value={draft.repeatKind} onChange={chooseRepeat} />
                 {SHOWS_DATE[draft.repeatKind] && (
                   <DatePicker value={draft.date} onChange={(next) => set('date', next)} />
@@ -529,8 +529,8 @@ export function Composer({
                     grow={draft.repeatKind === 'daily' || draft.repeatKind === 'weekly'}
                   />
                 )}
-              </div>
-            </div>
+              </span>
+            </FieldRow>
 
             {draft.repeatKind === 'weekly' && (
               <div className="chips sheet-chips">
@@ -604,19 +604,20 @@ export function Composer({
 
             <FieldRow icon={<CalendarIcon />}>
               <span className="fld-label">日期</span>
-              <DatePicker
-                variant="field"
-                value={draft.date}
-                disabled={!draft.hasDate}
-                onChange={(next) => set('date', next)}
-              />
-              <button
-                className="chip"
-                data-on={!draft.hasDate}
-                onClick={() => set('hasDate', !draft.hasDate)}
-              >
-                无日期
-              </button>
+              <span className="fld-values">
+                <DatePicker
+                  value={draft.date}
+                  disabled={!draft.hasDate}
+                  onChange={(next) => set('date', next)}
+                />
+                <button
+                  className="chip"
+                  data-on={!draft.hasDate}
+                  onClick={() => set('hasDate', !draft.hasDate)}
+                >
+                  无日期
+                </button>
+              </span>
             </FieldRow>
 
             <FieldRow icon={<FolderIcon />}>
@@ -651,12 +652,10 @@ export function Composer({
         {mode === 'note' && (
           <>
             <FieldRow icon={<CalendarIcon />}>
-              <DatePicker
-                variant="field"
-                value={noteDay}
-                onChange={setNoteDay}
-                ariaLabel="笔记日期"
-              />
+              <span className="fld-label">日期</span>
+              <span className="fld-values">
+                <DatePicker value={noteDay} onChange={setNoteDay} ariaLabel="笔记日期" />
+              </span>
             </FieldRow>
             <FieldRow icon={<FolderIcon />}>
               <span className="fld-label">所属</span>

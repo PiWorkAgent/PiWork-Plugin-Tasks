@@ -592,7 +592,7 @@ select { cursor: pointer; }
 }
 .sheet-title-input:focus { outline: 1.5px solid hsl(var(--ring, 218 100% 65%) / .5); background: hsl(var(--card, 222 15% 11%)); }
 .fld {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   background: hsl(var(--muted, 222 16% 14%)); border-radius: 10px;
   padding: 8px 10px; margin-bottom: 8px;
 }
@@ -617,6 +617,17 @@ select { cursor: pointer; }
   border-radius: 5px; padding: 2px 6px !important; font-size: 12px;
 }
 .fld .chip { margin-left: auto; flex-shrink: 0; }
+/*
+ * Form values group: label stays on the left, controls sit on the right like
+ * the 所属 select. It may wrap internally on a narrow pane without pushing the
+ * label off the row.
+ */
+.fld-values {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center; justify-content: flex-end;
+  gap: 8px; flex-wrap: wrap;
+}
+.fld-values .chip { margin-left: 0; }
 .fld-col {
   background: hsl(var(--muted, 222 16% 14%)); border-radius: 10px;
   padding: 9px 11px; margin-bottom: 8px;
@@ -654,12 +665,6 @@ select { cursor: pointer; }
 .sheet-chips { padding: 0 2px 8px; }
 
 /* ── 计划时间: pill controls + popovers ── */
-.sched { margin: 2px 0 10px; }
-.sched-title {
-  margin: 4px 2px 9px; font-size: 15px; font-weight: 650;
-  color: hsl(var(--foreground, 220 21% 92%)); letter-spacing: .2px;
-}
-.sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .sched-picker { position: relative; }
 .sched-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
