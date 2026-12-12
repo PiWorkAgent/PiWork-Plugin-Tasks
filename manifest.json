@@ -2,7 +2,7 @@
   "id": "com.pi.tasks",
   "name": "日程本",
   "description": "官方插件:任务 / 待办 / 每日笔记 —— 任务到点让 agent 按详情执行,每天写待办和多条 Markdown 笔记",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "apiVersion": 7,
   "engines": {
     "pi-desktop": ">=0.1.0"

@@ -1,6 +1,6 @@
 {
   "name": "com.pi.tasks",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "日程本 — 任务 / 待办 / 每日笔记。任务到点让 agent 按详情执行，每天写待办和多条 Markdown 笔记",
   "type": "module",
