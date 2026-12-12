@@ -393,23 +393,24 @@ select { cursor: pointer; }
 .sec-hd-row { display: flex; align-items: center; gap: 2px; }
 .sec-hd-row .sec-hd { flex: 1; min-width: 0; }
 .sec-add {
-  flex-shrink: 0; width: 24px; height: 24px; border-radius: 6px;
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
-  color: hsl(var(--muted-foreground, 217 9% 59%)); opacity: .65;
+  color: hsl(var(--foreground, 220 21% 92%)); opacity: .9;
   transition: opacity .12s ease, background .12s ease, color .12s ease;
 }
 .sec-add:hover {
   opacity: 1; background: hsl(var(--accent, 221 19% 17%));
   color: hsl(var(--foreground, 220 21% 92%));
 }
-.sec-add svg { width: 14px; height: 14px; }
+.sec-add svg { width: var(--icon); height: var(--icon); }
+.sec-add svg path { stroke-width: 2.2; }
 .sec-hd {
   width: 100%; display: flex; align-items: center; gap: 6px;
   padding: 9px 2px 5px; text-align: left;
-  font-size: 14px; font-weight: 650; color: hsl(var(--foreground, 220 21% 92%));
+  font-size: 12px; font-weight: 600; color: hsl(var(--muted-foreground, 217 9% 59%));
 }
-.sec-hd:hover { color: hsl(var(--primary, 218 100% 65%)); }
-.sec-n { margin-left: auto; font-weight: 500; color: hsl(var(--muted-foreground, 217 9% 59%)); }
+.sec-hd:hover { color: hsl(var(--foreground, 220 21% 92%)); }
+.sec-n { margin-left: auto; font-weight: 400; opacity: .7; }
 .sec-hd svg { width: 14px; height: 14px; transition: transform .15s ease; }
 
 .evt {
@@ -1202,7 +1203,6 @@ button.find-main:disabled { cursor: default; }
   --fs-title: clamp(18px, 1.75vw, 24px);
   --fs-day: clamp(19px, 1.9vw, 26px);
   --fs-row: clamp(13.5px, 1.3vw, 17px);
-  --fs-sec: clamp(14px, 1.35vw, 17px);
   --fs-sm: clamp(12.5px, 1.25vw, 15px);
   --fs-xs: clamp(11px, 1.1vw, 13.5px);
   --fs-mini: clamp(9.5px, 0.95vw, 11.5px);
@@ -1260,7 +1260,7 @@ body { font-size: var(--fs-body); }
 .day-hd-d { font-size: var(--fs-day); }
 .day-hd-w { font-size: var(--fs-sm); }
 .today-pill { font-size: var(--fs-xs); line-height: 1.6; padding: 0 .6em; }
-.sec-hd { font-size: var(--fs-sec); padding: clamp(8px, .8vw, 12px) 2px .35em; }
+.sec-hd { font-size: var(--fs-sm); padding: clamp(8px, .8vw, 12px) 2px .35em; }
 .sec-hd svg { width: var(--icon); height: var(--icon); }
 .evt { padding: clamp(6px, .55vw, 9px) clamp(8px, .7vw, 11px); gap: clamp(8px, .8vw, 12px); }
 .evt .tick { width: clamp(16px, 1.3vw, 20px); height: clamp(16px, 1.3vw, 20px); }
