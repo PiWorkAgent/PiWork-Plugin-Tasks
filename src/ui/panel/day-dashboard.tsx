@@ -11,7 +11,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { MonthOccurrence, ViewItem } from '../../core/view.js';
 import type { DayNote } from '../../core/types.js';
 import { dayKey, dayStart, formatDay, formatTime, weekdayLong, workspaceLabel } from '../../core/time.js';
-import { Chevron, NoteIcon, PlusIcon, SparkIcon } from './icons.js';
+import { Chevron, PlusIcon, SparkIcon } from './icons.js';
 import { Markdown } from './markdown.js';
 import { stripMarkdown } from '../../core/markdown.js';
 
@@ -168,18 +168,15 @@ function Section({
   art,
   tone,
   onAdd,
-  emptyContent,
   children,
 }: {
   title: string;
   count: number;
   empty?: string;
-  art?: 'schedule' | 'todo';
+  art?: 'schedule' | 'todo' | 'note';
   tone?: 'overdue';
   /** Quick add for this kind of item, dated to the day being viewed. */
   onAdd?: () => void;
-  /** Rendered instead of the default empty art when a section has no rows. */
-  emptyContent?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
@@ -205,13 +202,23 @@ function Section({
       {open &&
         (count > 0 ? (
           children
-        ) : emptyContent ? (
-          emptyContent
         ) : empty ? (
-          <div className="sec-empty">
-            <EmptyArt kind={art ?? 'schedule'} />
-            <span>{empty}</span>
-          </div>
+          onAdd ? (
+            <button
+              className="sec-empty sec-empty-action"
+              onClick={onAdd}
+              title={`新建${title}`}
+              aria-label={`新建${title}`}
+            >
+              <EmptyArt kind={art ?? 'schedule'} />
+              <span>{empty}</span>
+            </button>
+          ) : (
+            <div className="sec-empty">
+              <EmptyArt kind={art ?? 'schedule'} />
+              <span>{empty}</span>
+            </div>
+          )
         ) : null)}
     </div>
   );
@@ -353,13 +360,9 @@ function RecordSection({
     <Section
       title="笔记"
       count={notes.length}
+      empty="暂无笔记"
+      art="note"
       onAdd={onNew}
-      emptyContent={
-        <button className="record-empty" onClick={onNew}>
-          <NoteIcon />
-          <span>写下今天的笔记</span>
-        </button>
-      }
     >
       {notes.map((note) => {
         const scope = note.workspaceId ?? '';
@@ -406,7 +409,16 @@ function RecordSection({
 }
 
 /** A quiet drawing for an empty section — no illustration assets to ship. */
-function EmptyArt({ kind }: { kind: 'schedule' | 'todo' }) {
+function EmptyArt({ kind }: { kind: 'schedule' | 'todo' | 'note' }) {
+  if (kind === 'note') {
+    return (
+      <svg viewBox="0 0 64 50" fill="none" aria-hidden="true">
+        <rect x="13.5" y="8.5" width="37" height="33" rx="6" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M21 19h22M21 25h22M21 31.5h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity=".55" />
+        <circle cx="45" cy="33" r="2" fill="currentColor" opacity=".35" />
+      </svg>
+    );
+  }
   return kind === 'schedule' ? (
     <svg viewBox="0 0 64 50" fill="none" aria-hidden="true">
       <rect x="9.5" y="9.5" width="45" height="34" rx="7" stroke="currentColor" strokeWidth="1.6" />

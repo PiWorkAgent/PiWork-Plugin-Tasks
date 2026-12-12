@@ -406,10 +406,10 @@ select { cursor: pointer; }
 .sec-hd {
   width: 100%; display: flex; align-items: center; gap: 6px;
   padding: 9px 2px 5px; text-align: left;
-  font-size: 12px; font-weight: 600; color: hsl(var(--muted-foreground, 217 9% 59%));
+  font-size: 14px; font-weight: 650; color: hsl(var(--foreground, 220 21% 92%));
 }
-.sec-hd:hover { color: hsl(var(--foreground, 220 21% 92%)); }
-.sec-n { margin-left: auto; font-weight: 400; opacity: .7; }
+.sec-hd:hover { color: hsl(var(--primary, 218 100% 65%)); }
+.sec-n { margin-left: auto; font-weight: 500; color: hsl(var(--muted-foreground, 217 9% 59%)); }
 .sec-hd svg { width: 14px; height: 14px; transition: transform .15s ease; }
 
 .evt {
@@ -471,14 +471,6 @@ select { cursor: pointer; }
 }
 .record-scope { display: inline; font-size: 10.5px; color: hsl(var(--muted-foreground, 217 9% 59%)); }
 .record-text { display: block; word-break: break-word; }
-.record-empty {
-  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
-  padding: 13px 12px; border-radius: 10px;
-  border: 1px dashed hsl(var(--border, 218 14% 20%));
-  color: hsl(var(--muted-foreground, 217 9% 59%)); font-size: 12px;
-}
-.record-empty:hover { background: hsl(var(--accent, 221 19% 17%)); }
-.record-empty svg { width: 16px; height: 16px; }
 
 /* ── rendered Markdown (day view + editor preview) ── */
 .md { word-break: break-word; overflow-wrap: anywhere; }
@@ -899,9 +891,13 @@ select { cursor: pointer; }
 
 .sec-empty {
   display: flex; flex-direction: column; align-items: center; gap: 7px;
-  padding: 20px 0 24px; font-size: 11.5px; color: hsl(var(--muted-foreground, 217 9% 59%));
+  width: 100%; padding: 20px 0 24px; border: 0; border-radius: 12px;
+  background: none; font: inherit; font-size: 11.5px;
+  color: hsl(var(--muted-foreground, 217 9% 59%));
 }
 .sec-empty svg { width: 64px; height: 50px; opacity: .32; }
+.sec-empty-action { cursor: pointer; transition: background .15s ease; }
+.sec-empty-action:hover { background: hsl(var(--accent, 221 19% 17%)); }
 
 /* ── floating add button ── */
 .fab {
@@ -1206,6 +1202,7 @@ button.find-main:disabled { cursor: default; }
   --fs-title: clamp(18px, 1.75vw, 24px);
   --fs-day: clamp(19px, 1.9vw, 26px);
   --fs-row: clamp(13.5px, 1.3vw, 17px);
+  --fs-sec: clamp(14px, 1.35vw, 17px);
   --fs-sm: clamp(12.5px, 1.25vw, 15px);
   --fs-xs: clamp(11px, 1.1vw, 13.5px);
   --fs-mini: clamp(9.5px, 0.95vw, 11.5px);
@@ -1263,7 +1260,7 @@ body { font-size: var(--fs-body); }
 .day-hd-d { font-size: var(--fs-day); }
 .day-hd-w { font-size: var(--fs-sm); }
 .today-pill { font-size: var(--fs-xs); line-height: 1.6; padding: 0 .6em; }
-.sec-hd { font-size: var(--fs-sm); padding: clamp(8px, .8vw, 12px) 2px .35em; }
+.sec-hd { font-size: var(--fs-sec); padding: clamp(8px, .8vw, 12px) 2px .35em; }
 .sec-hd svg { width: var(--icon); height: var(--icon); }
 .evt { padding: clamp(6px, .55vw, 9px) clamp(8px, .7vw, 11px); gap: clamp(8px, .8vw, 12px); }
 .evt .tick { width: clamp(16px, 1.3vw, 20px); height: clamp(16px, 1.3vw, 20px); }
@@ -1274,8 +1271,6 @@ body { font-size: var(--fs-body); }
 .ws-badge { font-size: var(--fs-mini); line-height: 1.5; }
 .record-block { font-size: var(--fs-row); padding: clamp(10px, .9vw, 14px) clamp(12px, 1vw, 16px); }
 .record-scope { font-size: var(--fs-xs); }
-.record-empty { font-size: var(--fs-sm); padding: clamp(13px, 1.2vw, 18px) clamp(12px, 1vw, 16px); }
-.record-empty svg { width: var(--icon); height: var(--icon); }
 .sec-empty { font-size: var(--fs-sm); padding: clamp(20px, 2vw, 30px) 0 clamp(24px, 2.4vw, 36px); }
 .sec-empty svg { width: clamp(64px, 6vw, 84px); height: auto; }
 .miss-banner { font-size: var(--fs-sm); }
