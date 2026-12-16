@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  continueList,
   insertCode,
   insertLink,
   insertTimestamp,
@@ -103,6 +104,63 @@ test('indentation survives line prefixes', () => {
 test('a collapsed selection formats the caret line only', () => {
   const result = toggleBulletList('a\nb', 2, 2);
   assert.equal(result.value, 'a\n- b');
+});
+
+test('block formats on an empty editor insert their marker', () => {
+  assert.deepEqual(toggleOrderedList('', 0, 0), { value: '1. ', start: 3, end: 3 });
+  assert.deepEqual(toggleBulletList('', 0, 0), { value: '- ', start: 2, end: 2 });
+  assert.deepEqual(toggleTaskList('', 0, 0), { value: '- [ ] ', start: 6, end: 6 });
+  assert.deepEqual(toggleHeading('', 0, 0, 2), { value: '## ', start: 3, end: 3 });
+  assert.deepEqual(toggleBlockquote('', 0, 0), { value: '> ', start: 2, end: 2 });
+});
+
+test('block formats on a blank line keep the surrounding lines', () => {
+  const on = toggleOrderedList('a\n\nb', 2, 2);
+  assert.deepEqual(on, { value: 'a\n1. \nb', start: 5, end: 5 });
+  // Typing after the marker then toggling again removes it.
+  assert.equal(toggleOrderedList('1. ', 3, 3).value, '');
+  assert.equal(toggleBulletList('- ', 2, 2).value, '');
+  assert.equal(toggleHeading('## ', 3, 3, 2).value, '');
+  assert.equal(toggleBlockquote('> ', 2, 2).value, '');
+});
+
+test('Enter continues ordered, bullet, task and quote lines', () => {
+  assert.deepEqual(continueList('1. 一', 4, 4), {
+    value: '1. 一\n2. ',
+    start: 8,
+    end: 8,
+  });
+  assert.equal(continueList('3) 一', 4, 4)?.value, '3) 一\n4) ');
+  assert.equal(continueList('  9. 一', 6, 6)?.value, '  9. 一\n  10. ');
+  assert.equal(continueList('- 一', 3, 3)?.value, '- 一\n- ');
+  assert.equal(continueList('- [ ] 一', 7, 7)?.value, '- [ ] 一\n- [ ] ');
+  assert.equal(continueList('- [x] 一', 7, 7)?.value, '- [x] 一\n- [ ] ');
+  assert.equal(continueList('> 一', 3, 3)?.value, '> 一\n> ');
+});
+
+test('Enter splits a list item at the caret', () => {
+  assert.deepEqual(continueList('1. foobar', 5, 5), {
+    value: '1. fo\n2. obar',
+    start: 9,
+    end: 9,
+  });
+});
+
+test('Enter on an empty list item leaves the list', () => {
+  assert.deepEqual(continueList('1. 一\n2. ', 8, 8), {
+    value: '1. 一\n',
+    start: 5,
+    end: 5,
+  });
+  assert.equal(continueList('- [ ] ', 6, 6)?.value, '');
+  assert.equal(continueList('> ', 2, 2)?.value, '');
+});
+
+test('Enter does nothing for plain text or a selection', () => {
+  assert.equal(continueList('hello', 5, 5), null);
+  assert.equal(continueList('1. hello', 0, 3), null);
+  // Caret inside the marker itself is a line split, not a continuation.
+  assert.equal(continueList('1. hello', 1, 1), null);
 });
 
 test('links wrap the selection and select the URL placeholder', () => {

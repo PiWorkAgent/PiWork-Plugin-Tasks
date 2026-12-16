@@ -28,6 +28,11 @@ export interface ViewItem {
   /** `提前 15 分钟 · 系统通知` */
   triggerLabels: string[];
   /**
+   * A scheduled task whose triggers are all switched off: kept, not deleted,
+   * and it will not fire until resumed.
+   */
+  paused?: boolean;
+  /**
    * Done *for the occurrence nearest now*, not for all time. A weekly item
    * ticked off this week stays open next week.
    */

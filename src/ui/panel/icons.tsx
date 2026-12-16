@@ -149,6 +149,15 @@ export function CheckIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+export function CheckSquareIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <rect x="4" y="4" width="16" height="16" rx="3.5" {...stroke} />
+      <path d="M8 12.2l2.7 2.7 5.3-5.6" {...stroke} />
+    </Svg>
+  );
+}
+
 export function EyeIcon({ size = 16 }: { size?: number }) {
   return (
     <Svg size={size}>
@@ -172,6 +181,23 @@ export function SearchIcon({ size = 16 }: { size?: number }) {
     <Svg size={size}>
       <circle cx="11" cy="11" r="6.5" {...stroke} />
       <path d="M16 16l4.5 4.5" {...stroke} />
+    </Svg>
+  );
+}
+
+export function PauseIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+      <rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+export function PlayIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M7 4.8v14.4l12-7.2L7 4.8Z" fill="currentColor" stroke="none" />
     </Svg>
   );
 }

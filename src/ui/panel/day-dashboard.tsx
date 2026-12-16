@@ -9,9 +9,9 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { MonthOccurrence, ViewItem } from '../../core/view.js';
-import type { DayNote } from '../../core/types.js';
+import type { DayNote, RunRecord } from '../../core/types.js';
 import { dayKey, dayStart, formatDay, formatTime, weekdayLong, workspaceLabel } from '../../core/time.js';
-import { Chevron, PlusIcon, SparkIcon } from './icons.js';
+import { Chevron, PauseIcon, PlayIcon, PlusIcon } from './icons.js';
 import { Markdown } from './markdown.js';
 import { stripMarkdown } from '../../core/markdown.js';
 
@@ -20,8 +20,10 @@ export function DayDashboard({
   byDay,
   items,
   notes,
+  runs,
   currentWorkspaceId,
   onToggle,
+  onPauseItem,
   onOpenItem,
   onEditNote,
   onNewNote,
@@ -34,8 +36,10 @@ export function DayDashboard({
   byDay: Record<string, MonthOccurrence[]> | null;
   items: ViewItem[];
   notes: Record<string, DayNote[]>;
+  runs: RunRecord[];
   currentWorkspaceId: string | null;
   onToggle: (itemId: string, occurrenceKey: string) => void;
+  onPauseItem: (item: ViewItem, paused: boolean) => void;
   onOpenItem: (item: ViewItem) => void;
   onEditNote: (note: DayNote) => void;
   onNewNote: () => void;
@@ -47,6 +51,18 @@ export function DayDashboard({
   const date = dayStart(day);
   const today = dayKey(new Date());
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  /** Latest execution result for each occurrence, to show on the task row. */
+  const latestRunByOccurrence = useMemo(() => {
+    const map = new Map<string, RunRecord>();
+    for (const run of runs) {
+      const key = `${run.itemId}|${run.occurrenceKey}`;
+      const current = map.get(key);
+      if (!current || (run.firedAt ?? run.dueAt) >= (current.firedAt ?? current.dueAt)) {
+        map.set(key, run);
+      }
+    }
+    return map;
+  }, [runs]);
 
   const dayOccurrences = byDay?.[day] ?? [];
   const scheduled = dayOccurrences
@@ -95,6 +111,10 @@ export function DayDashboard({
               timed={!item.allDay}
               currentWorkspaceId={currentWorkspaceId}
               overdue
+              checkable={item.allDay}
+              runStatus={latestRunByOccurrence.get(`${item.id}|${item.occurrenceKey}`)?.status}
+              paused={item.paused}
+              onTogglePaused={item.allDay ? undefined : () => onPauseItem(item, !item.paused)}
               onToggle={() => onToggle(item.id, item.occurrenceKey)}
               onOpen={() => onOpenItem(item)}
               onDelete={() => onDeleteItem(item)}
@@ -118,6 +138,10 @@ export function DayDashboard({
               occ={occ}
               item={item}
               currentWorkspaceId={currentWorkspaceId}
+              checkable={false}
+              runStatus={latestRunByOccurrence.get(`${occ.itemId}|${occ.key}`)?.status}
+              paused={item?.paused}
+              onTogglePaused={item ? () => onPauseItem(item, !item.paused) : undefined}
               onToggle={() => onToggle(occ.itemId, occ.key)}
               onOpen={() => item && onOpenItem(item)}
               onDelete={item ? () => onDeleteItem(item) : undefined}
@@ -228,6 +252,10 @@ function OccurrenceRow({
   occ,
   item,
   currentWorkspaceId,
+  checkable = true,
+  runStatus,
+  paused,
+  onTogglePaused,
   onToggle,
   onOpen,
   onDelete,
@@ -235,32 +263,50 @@ function OccurrenceRow({
   occ: MonthOccurrence;
   item?: ViewItem;
   currentWorkspaceId: string | null;
+  /**
+   * Timed agent tasks are scheduled work, not to-dos: there is nothing for the
+   * user to tick off. Their state is what the last run did (the dot), and the
+   * full history lives in 查找 → 运行.
+   */
+  checkable?: boolean;
+  runStatus?: RunRecord['status'];
+  paused?: boolean;
+  onTogglePaused?: () => void;
   onToggle: () => void;
   onOpen: () => void;
   onDelete?: () => void;
 }) {
-  const agent = item?.triggers.some((t) => t.action.kind === 'agent');
-  const hasMeta = Boolean(item?.rrule || agent || (item?.workspaceId && item.workspaceId !== currentWorkspaceId));
+  const hasMeta = Boolean(
+    paused || item?.rrule || (item?.workspaceId && item.workspaceId !== currentWorkspaceId),
+  );
   return (
-    <div className="evt" data-done={occ.done} onClick={onOpen}>
-      <Tick done={occ.done} title={occ.title} onToggle={onToggle} />
+    <div
+      className="evt"
+      data-done={checkable ? occ.done : undefined}
+      data-paused={paused ? 'true' : undefined}
+      onClick={onOpen}
+    >
+      {checkable ? (
+        <Tick done={occ.done} title={occ.title} onToggle={onToggle} />
+      ) : (
+        <TaskStatus status={runStatus} paused={paused} />
+      )}
       <span className="evt-t">{occ.allDay ? '' : formatTime(new Date(occ.at))}</span>
       <span className="evt-main">
         <span className="evt-title">{occ.title}</span>
         {hasMeta && (
           <span className="evt-meta">
+            {paused && <span className="mini-badge paused">已暂停</span>}
             {item?.rrule && <span className="mini-badge">↻ {item.repeatLabel}</span>}
-            {agent && (
-              <span className="mini-badge agent">
-                <SparkIcon size={11} /> agent
-              </span>
-            )}
             {item?.workspaceId && item.workspaceId !== currentWorkspaceId && (
               <span className="ws-badge">{workspaceLabel(item.workspaceId)}</span>
             )}
           </span>
         )}
       </span>
+      {onTogglePaused && (
+        <PauseButton paused={Boolean(paused)} title={occ.title} onToggle={onTogglePaused} />
+      )}
       {onDelete && <DeleteButton label={`删除「${occ.title}」`} onDelete={onDelete} />}
     </div>
   );
@@ -271,6 +317,10 @@ function ItemRow({
   timed,
   currentWorkspaceId,
   overdue,
+  checkable = true,
+  runStatus,
+  paused,
+  onTogglePaused,
   onToggle,
   onOpen,
   onDelete,
@@ -279,17 +329,31 @@ function ItemRow({
   timed: boolean;
   currentWorkspaceId: string | null;
   overdue?: boolean;
+  checkable?: boolean;
+  runStatus?: RunRecord['status'];
+  paused?: boolean;
+  onTogglePaused?: () => void;
   onToggle: () => void;
   onOpen: () => void;
   onDelete?: () => void;
 }) {
   return (
-    <div className="evt" data-done={item.done} onClick={onOpen}>
-      <Tick done={item.done} title={item.title} onToggle={onToggle} />
+    <div
+      className="evt"
+      data-done={checkable ? item.done : undefined}
+      data-paused={paused ? 'true' : undefined}
+      onClick={onOpen}
+    >
+      {checkable ? (
+        <Tick done={item.done} title={item.title} onToggle={onToggle} />
+      ) : (
+        <TaskStatus status={runStatus} paused={paused} />
+      )}
       <span className="evt-t">{timed && item.start ? formatTime(new Date(item.start)) : ''}</span>
       <span className="evt-main">
         <span className="evt-title">{item.title}</span>
         <span className="evt-meta">
+          {paused && <span className="mini-badge paused">已暂停</span>}
           {overdue && <span className="mini-badge overdue">逾期</span>}
           {overdue && <span className="evt-when">{item.whenLabel}</span>}
           {!overdue && item.rrule && <span className="mini-badge">↻ {item.repeatLabel}</span>}
@@ -301,6 +365,9 @@ function ItemRow({
           )}
         </span>
       </span>
+      {onTogglePaused && (
+        <PauseButton paused={Boolean(paused)} title={item.title} onToggle={onTogglePaused} />
+      )}
       {onDelete && <DeleteButton label={`删除「${item.title}」`} onDelete={onDelete} />}
     </div>
   );
@@ -319,6 +386,53 @@ function Tick({ done, title, onToggle }: { done: boolean; title: string; onToggl
       aria-label={done ? `把「${title}」标记为未完成` : `把「${title}」标记完成`}
     >
       ✓
+    </button>
+  );
+}
+
+const RUN_STATUS_LABEL: Record<RunRecord['status'], string> = {
+  ok: '上次执行成功',
+  missed: '上次错过（应用没运行）',
+  undelivered: '上次没送到对话',
+  failed: '上次执行出错',
+};
+
+/** Read-only run indicator replacing the checkmark on scheduled agent tasks. */
+function TaskStatus({ status, paused }: { status?: RunRecord['status']; paused?: boolean }) {
+  const title = paused ? '已暂停，不会自动运行' : status ? RUN_STATUS_LABEL[status] : '还没有执行记录';
+  return (
+    <span
+      className="task-status"
+      data-status={paused ? 'paused' : (status ?? 'pending')}
+      title={title}
+      aria-label={title}
+      role="img"
+    />
+  );
+}
+
+/** Hover-only pause / resume for a scheduled task. */
+function PauseButton({
+  paused,
+  title,
+  onToggle,
+}: {
+  paused: boolean;
+  title: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="row-pause"
+      title={paused ? '恢复任务' : '暂停任务'}
+      aria-label={paused ? `恢复「${title}」` : `暂停「${title}」`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      {paused ? <PlayIcon size={12} /> : <PauseIcon size={12} />}
     </button>
   );
 }

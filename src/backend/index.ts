@@ -147,6 +147,7 @@ function toViewItem(item: Item, now: Date): ViewItem {
     repeatLabel: describeRepeat(item.rrule),
     triggers: item.triggers,
     triggerLabels: item.triggers.map(describeTrigger),
+    paused: item.triggers.length > 0 && item.triggers.every((t) => !t.enabled),
     done,
     occurrenceKey: occKey,
     nextFireAt: next ? next.toISOString() : undefined,
@@ -1193,6 +1194,22 @@ async function onUiRequest(method: string, params: any): Promise<unknown> {
       await save();
       render();
       return { ok: true };
+    }
+
+    /**
+     * Pause or resume a scheduled task without deleting it. Disabled triggers
+     * are skipped by `dueRuns` / `nextTriggerAt`, so a paused task neither
+     * fires nor turns into missed firings until it is resumed.
+     */
+    case 'item.pause': {
+      const item = state.items.find((i) => i.id === String(params?.id));
+      if (!item) throw new Error('没有这条任务');
+      if (item.triggers.length === 0) throw new Error('这条任务没有可暂停的定时触发');
+      const paused = params?.paused !== false;
+      item.triggers = item.triggers.map((t) => ({ ...t, enabled: !paused }));
+      await save();
+      render();
+      return { ok: true, paused };
     }
 
     /**

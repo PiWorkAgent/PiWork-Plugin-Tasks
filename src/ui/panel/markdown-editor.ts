@@ -134,6 +134,14 @@ export function toggleHeading(value: string, start: number, end: number, level: 
   return applyLineTransform(value, start, end, (lines) => {
     const filled = nonEmpty(lines);
     const allTarget = filled.length > 0 && filled.every((line) => targetPrefix.test(line));
+    // A blank line still takes the marker: the caret usually sits on a fresh
+    // line (or an empty editor) when a format button is clicked, and doing
+    // nothing there reads as a broken button.
+    if (filled.length === 0) {
+      return lines.map((line, index) =>
+        index === 0 ? splitIndent(line)[0] + target : line,
+      );
+    }
 
     return lines.map((line) => {
       if (!line.trim()) return line;
@@ -157,6 +165,13 @@ function toggleList(
   return applyLineTransform(value, start, end, (lines) => {
     const filled = nonEmpty(lines);
     const allAlready = filled.length > 0 && filled.every((line) => isAlready(splitIndent(line)[1]));
+    // A blank line still takes the marker (see toggleHeading) — ordering from
+    // an empty editor must start item 1, not do nothing.
+    if (filled.length === 0) {
+      return lines.map((line, index) =>
+        index === 0 ? splitIndent(line)[0] + makePrefix(1) : line,
+      );
+    }
     let n = 0;
     return lines.map((line) => {
       if (!line.trim()) return line;
@@ -202,6 +217,12 @@ export function toggleBlockquote(value: string, start: number, end: number): Edi
   return applyLineTransform(value, start, end, (lines) => {
     const filled = nonEmpty(lines);
     const allQuoted = filled.length > 0 && filled.every((line) => /^\s*>/.test(line));
+    // A blank line still takes the marker (see toggleHeading).
+    if (filled.length === 0) {
+      return lines.map((line, index) =>
+        index === 0 ? splitIndent(line)[0] + '> ' : line,
+      );
+    }
     return lines.map((line) => {
       if (!line.trim()) return line;
       const [indent, body] = splitIndent(line);
@@ -248,6 +269,61 @@ export function insertTimestamp(
   const inserted = `${prefix}${hh}:${mm} `;
   return {
     value: value.slice(0, s) + inserted + value.slice(e),
+    start: s + inserted.length,
+    end: s + inserted.length,
+  };
+}
+
+/**
+ * A line's list/quote marker: what to keep on the next line, and how much of
+ * the line the marker occupies. Matched longest-first so a task item (`- [ ] `)
+ * is not mistaken for a plain bullet.
+ */
+function lineMarker(line: string): { prefix: string; next: string } | null {
+  let m = /^(\s*)([-*+])\s+\[[ xX]\]\s+/.exec(line);
+  if (m) return { prefix: m[0], next: `${m[1]}${m[2]} [ ] ` };
+  m = /^(\s*)(\d+)([.)])\s+/.exec(line);
+  if (m) return { prefix: m[0], next: `${m[1]}${Number(m[2]) + 1}${m[3]} ` };
+  m = /^(\s*)([-*+])\s+/.exec(line);
+  if (m) return { prefix: m[0], next: `${m[1]}${m[2]} ` };
+  m = /^(\s*)(>)\s?/.exec(line);
+  if (m) return { prefix: m[0], next: `${m[1]}> ` };
+  return null;
+}
+
+/**
+ * Enter inside a list or quote, the way every text editor behaves: continue
+ * with the next marker (ordered items increment, tasks start unchecked), and on
+ * an empty item drop the marker instead of adding another one — that is how
+ * the user leaves the list. Returns null when Enter should do its normal job
+ * (plain text, a selection, or soft line break).
+ */
+export function continueList(value: string, start: number, end: number): EditResult | null {
+  const [s, e] = clamp(value, start, end);
+  if (s !== e) return null;
+
+  const lineStart = value.lastIndexOf('\n', s - 1) + 1;
+  const newline = value.indexOf('\n', s);
+  const lineEnd = newline === -1 ? value.length : newline;
+  const line = value.slice(lineStart, lineEnd);
+  const marker = lineMarker(line);
+  if (!marker) return null;
+  // The caret must sit after the marker; Enter in the middle of "1." is just a
+  // line split.
+  if (s < lineStart + marker.prefix.length) return null;
+
+  if (line.slice(marker.prefix.length).trim() === '') {
+    // Empty item: remove the marker and keep the caret on that now-blank line.
+    return {
+      value: value.slice(0, lineStart) + value.slice(lineEnd),
+      start: lineStart,
+      end: lineStart,
+    };
+  }
+
+  const inserted = `\n${marker.next}`;
+  return {
+    value: value.slice(0, s) + inserted + value.slice(s),
     start: s + inserted.length,
     end: s + inserted.length,
   };

@@ -28,16 +28,22 @@ const RANGE_DAYS = 41;
 /** How long a quick delete can be taken back. */
 const UNDO_MS = 5000;
 
-/** One deletion waiting for its undo window to close. */
-type UndoDelete =
+/** One deletion the undo bar can put back. */
+type DeletedEntry =
   | {
       kind: 'item';
-      title: string;
       /** The backend's `item.remove` snapshot, opaque to the panel. */
       snapshot: unknown;
       completedAt?: Record<string, string>;
     }
-  | { kind: 'note'; title: string; day: string; note: DayNote };
+  | { kind: 'note'; day: string; note: DayNote };
+
+/** One deletion (or batch) waiting for its undo window to close. */
+interface UndoDelete {
+  /** The text shown in the undo bar, e.g. 已删除「买菜」. */
+  label: string;
+  entries: DeletedEntry[];
+}
 
 function lastDayOf(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -61,6 +67,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
   const [findOpen, setFindOpen] = useState(false);
   const [backlogOpen, setBacklogOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmIgnoreAll, setConfirmIgnoreAll] = useState(false);
   const [undo, setUndo] = useState<UndoDelete | null>(null);
   const undoTimer = useRef<number | null>(null);
 
@@ -181,14 +188,14 @@ export function App({ sdk }: { sdk: PiSDK }) {
   useEffect(() => () => clearUndoTimer(), [clearUndoTimer]);
 
   /**
-   * Show the undo bar for one deletion. A second deletion replaces the first —
-   * only the latest one is taken back, which is how a single-slot toast is
-   * expected to behave.
+   * Show the undo bar for one deletion (or batch). A second deletion replaces
+   * the first — only the latest one is taken back, which is how a single-slot
+   * toast is expected to behave.
    */
   const showUndo = useCallback(
-    (next: UndoDelete) => {
+    (label: string, entries: DeletedEntry[]) => {
       clearUndoTimer();
-      setUndo(next);
+      setUndo({ label, entries });
       undoTimer.current = window.setTimeout(() => {
         undoTimer.current = null;
         setUndo(null);
@@ -208,12 +215,9 @@ export function App({ sdk }: { sdk: PiSDK }) {
         }>('item.remove', { id: item.id });
         await afterMutation();
         if (result.item) {
-          showUndo({
-            kind: 'item',
-            title: item.title,
-            snapshot: result.item,
-            completedAt: result.completedAt,
-          });
+          showUndo(`已删除「${item.title}」`, [
+            { kind: 'item', snapshot: result.item, completedAt: result.completedAt },
+          ]);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -231,11 +235,71 @@ export function App({ sdk }: { sdk: PiSDK }) {
         );
         await afterMutation();
         if (result.note && result.day) {
-          showUndo({ kind: 'note', title: '这一条笔记', day: result.day, note: result.note });
+          showUndo('已删除「这一条笔记」', [
+            { kind: 'note', day: result.day, note: result.note },
+          ]);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    },
+    [sdk, afterMutation, showUndo],
+  );
+
+  /**
+   * Multi-delete from the find sheet: one request per hit (the backend removes
+   * one thing at a time), one refresh and one undo step for the whole batch.
+   */
+  const removeMany = useCallback(
+    async (
+      targets: Array<
+        | { kind: 'item'; item: ViewItem }
+        | { kind: 'note'; day: string; note: DayNote }
+      >,
+    ) => {
+      const entries: DeletedEntry[] = [];
+      const failures: string[] = [];
+      for (const target of targets) {
+        try {
+          if (target.kind === 'item') {
+            const result = await sdk.request<{
+              ok: boolean;
+              item?: unknown;
+              completedAt?: Record<string, string>;
+            }>('item.remove', { id: target.item.id });
+            if (result.item) {
+              entries.push({
+                kind: 'item',
+                snapshot: result.item,
+                completedAt: result.completedAt,
+              });
+            }
+          } else {
+            const result = await sdk.request<{ ok: boolean; day?: string; note?: DayNote }>(
+              'note.remove',
+              { id: target.note.id },
+            );
+            if (result.note && (result.day ?? target.day)) {
+              entries.push({
+                kind: 'note',
+                day: result.day ?? target.day,
+                note: result.note,
+              });
+            }
+          }
+        } catch (err) {
+          failures.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      await afterMutation();
+      if (entries.length > 0) {
+        const label =
+          entries.length === 1 && targets[0]?.kind === 'item'
+            ? `已删除「${targets[0].item.title}」`
+            : `已删除 ${entries.length} 项`;
+        showUndo(label, entries);
+      }
+      if (failures.length > 0) setError(`有 ${failures.length} 项没能删除：${failures[0]}`);
     },
     [sdk, afterMutation, showUndo],
   );
@@ -246,13 +310,15 @@ export function App({ sdk }: { sdk: PiSDK }) {
     const pending = undo;
     setUndo(null);
     try {
-      if (pending.kind === 'item') {
-        await sdk.request('item.restore', {
-          item: pending.snapshot,
-          completedAt: pending.completedAt,
-        });
-      } else {
-        await sdk.request('note.restore', { day: pending.day, note: pending.note });
+      for (const entry of pending.entries) {
+        if (entry.kind === 'item') {
+          await sdk.request('item.restore', {
+            item: entry.snapshot,
+            completedAt: entry.completedAt,
+          });
+        } else {
+          await sdk.request('note.restore', { day: entry.day, note: entry.note });
+        }
       }
       await afterMutation();
     } catch (err) {
@@ -315,6 +381,19 @@ export function App({ sdk }: { sdk: PiSDK }) {
     [sdk, afterMutation],
   );
 
+  /** Pause / resume a scheduled task (triggers off / on, task kept). */
+  const pauseItem = useCallback(
+    async (item: ViewItem, paused: boolean) => {
+      try {
+        await sdk.request('item.pause', { id: item.id, paused });
+        await afterMutation();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [sdk, afterMutation],
+  );
+
   const rerun = useCallback(
     async (key: string) => {
       try {
@@ -335,6 +414,23 @@ export function App({ sdk }: { sdk: PiSDK }) {
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    },
+    [sdk, refresh],
+  );
+
+  /** Batch 忽略 from the find sheet: one `run.dismiss` per key, one refresh. */
+  const dismissMany = useCallback(
+    async (keys: string[]) => {
+      const failures: string[] = [];
+      for (const key of keys) {
+        try {
+          await sdk.request('run.dismiss', { key });
+        } catch (err) {
+          failures.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      await refresh();
+      if (failures.length > 0) setError(`有 ${failures.length} 条没能忽略：${failures[0]}`);
     },
     [sdk, refresh],
   );
@@ -482,8 +578,10 @@ export function App({ sdk }: { sdk: PiSDK }) {
             byDay={calView?.byDay ?? null}
             items={view.items}
             notes={view.notes}
+            runs={view.runs}
             currentWorkspaceId={workspaceId}
             onToggle={(itemId, occurrenceKey) => void toggle(itemId, occurrenceKey)}
+            onPauseItem={(item, paused) => void pauseItem(item, paused)}
             onOpenItem={(item: ViewItem) => setComposer({ kind: 'item', item, day: selectedDay })}
             onEditNote={(note) =>
               setComposer({
@@ -555,9 +653,28 @@ export function App({ sdk }: { sdk: PiSDK }) {
             setComposer({ kind: 'item', item, day: selectedDay });
           }}
           onOpenNote={(_day, noteId) => openNoteById(noteId)}
+          onToggleItem={(item) => void toggle(item.id, item.occurrenceKey)}
+          onPauseItem={(item, paused) => void pauseItem(item, paused)}
           onRerun={(key) => void rerun(key)}
           onDismiss={(key) => void dismissRun(key)}
           onClearRuns={() => setConfirmClear(true)}
+          onDeleteItem={(item) => void removeItem(item)}
+          onDeleteNote={(_day, noteId) => void removeNote(noteId)}
+          onDeleteMany={removeMany}
+          onIgnoreAll={() => setConfirmIgnoreAll(true)}
+        />
+      )}
+
+      {confirmIgnoreAll && view && (
+        <Confirm
+          title={`忽略全部 ${view.missed.length} 条错过记录？`}
+          body="忽略后这些记录不再提醒补跑，也不会再出现在这里。"
+          confirmLabel="全部忽略"
+          onCancel={() => setConfirmIgnoreAll(false)}
+          onConfirm={() => {
+            setConfirmIgnoreAll(false);
+            void dismissMany(view.missed.map((run) => run.key));
+          }}
         />
       )}
 
@@ -576,7 +693,7 @@ export function App({ sdk }: { sdk: PiSDK }) {
 
       {undo && (
         <div className="undo-bar" role="status">
-          <span className="undo-text">已删除「{undo.title}」</span>
+          <span className="undo-text">{undo.label}</span>
           <button className="undo-btn" onClick={() => void performUndo()}>
             撤销
           </button>

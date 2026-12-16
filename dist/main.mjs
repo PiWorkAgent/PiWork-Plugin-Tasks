@@ -9213,6 +9213,7 @@ function toViewItem(item, now2) {
     repeatLabel: describeRepeat(item.rrule),
     triggers: item.triggers,
     triggerLabels: item.triggers.map(describeTrigger),
+    paused: item.triggers.length > 0 && item.triggers.every((t) => !t.enabled),
     done,
     occurrenceKey: occKey,
     nextFireAt: next ? next.toISOString() : void 0,
@@ -10013,6 +10014,21 @@ async function onUiRequest(method, params) {
       await save();
       render();
       return { ok: true };
+    }
+    /**
+     * Pause or resume a scheduled task without deleting it. Disabled triggers
+     * are skipped by `dueRuns` / `nextTriggerAt`, so a paused task neither
+     * fires nor turns into missed firings until it is resumed.
+     */
+    case "item.pause": {
+      const item = state.items.find((i) => i.id === String(params?.id));
+      if (!item) throw new Error("\u6CA1\u6709\u8FD9\u6761\u4EFB\u52A1");
+      if (item.triggers.length === 0) throw new Error("\u8FD9\u6761\u4EFB\u52A1\u6CA1\u6709\u53EF\u6682\u505C\u7684\u5B9A\u65F6\u89E6\u53D1");
+      const paused = params?.paused !== false;
+      item.triggers = item.triggers.map((t) => ({ ...t, enabled: !paused }));
+      await save();
+      render();
+      return { ok: true, paused };
     }
     /**
      * Execute one item's agent action now. Used by the edit sheet's

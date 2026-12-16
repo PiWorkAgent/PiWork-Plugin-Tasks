@@ -69,6 +69,8 @@ interface ItemDraft {
   rawRrule: string;
   /** Preserves the offset of an existing agent trigger. */
   agentOffset: number;
+  /** Saved with every trigger disabled: kept, but it will not fire. */
+  paused: boolean;
   /** Triggers the simple form does not manage, kept so editing cannot drop them. */
   extraTriggers: Trigger[];
   agentId?: string;
@@ -111,6 +113,7 @@ function blankDraft(day: string, currentWorkspaceId: string | null): ItemDraft {
     byDay: [dayStart(start.day).getDay()],
     rawRrule: '',
     agentOffset: 0,
+    paused: false,
     extraTriggers: [],
   };
 }
@@ -148,6 +151,7 @@ function draftFromItem(item: ViewItem): ItemDraft {
     byDay: spec.byDay?.length ? spec.byDay : [start ? start.getDay() : new Date().getDay()],
     rawRrule: spec.raw ?? '',
     agentOffset: agent?.offsetMinutes ?? 0,
+    paused: item.triggers.length > 0 && item.triggers.every((t) => !t.enabled),
     extraTriggers: item.triggers.filter(
       (t) => t.action.kind !== 'notify' && t !== agent,
     ),
@@ -385,9 +389,9 @@ export function Composer({
           id: draft.agentId ?? newTriggerId(),
           offsetMinutes: draft.agentOffset,
           action: { kind: 'agent', prompt: '' },
-          enabled: true,
+          enabled: !draft.paused,
         },
-        ...draft.extraTriggers,
+        ...draft.extraTriggers.map((t) => ({ ...t, enabled: !draft.paused })),
       ];
 
       setBusy(true);
@@ -690,6 +694,16 @@ export function Composer({
             取消
           </button>
           <span className="grow" />
+          {item && mode === 'task' && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => set('paused', !draft.paused)}
+              title={draft.paused ? '保存后恢复按计划运行' : '保存后暂停，不再自动运行'}
+            >
+              {draft.paused ? '恢复任务' : '暂停任务'}
+            </button>
+          )}
           {item && agentTrigger && mode === 'task' && onRunNow && (
             <button
               className="btn"

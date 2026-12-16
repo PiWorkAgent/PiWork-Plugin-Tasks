@@ -20,6 +20,7 @@ import {
 } from 'react';
 import type { EditResult } from './markdown-editor.js';
 import {
+  continueList,
   insertCode,
   insertLink,
   insertTimestamp,
@@ -157,6 +158,18 @@ export function NoteEditor({
     onChange(next);
   }
 
+  function commit(result: EditResult): void {
+    setHistory((current) =>
+      record(
+        current,
+        { value: result.value, start: result.start, end: result.end },
+        { coalesce: false, now: Date.now() },
+      ),
+    );
+    pendingSelection.current = { start: result.start, end: result.end };
+    onChange(result.value);
+  }
+
   function apply(op: Op): void {
     const textarea = textareaRef.current;
     const start = textarea?.selectionStart ?? value.length;
@@ -167,15 +180,7 @@ export function NoteEditor({
       textarea?.setSelectionRange(result.start, result.end);
       return;
     }
-    setHistory((current) =>
-      record(
-        current,
-        { value: result.value, start: result.start, end: result.end },
-        { coalesce: false, now: Date.now() },
-      ),
-    );
-    pendingSelection.current = { start: result.start, end: result.end };
-    onChange(result.value);
+    commit(result);
   }
 
   function undoNow(): void {
@@ -195,8 +200,27 @@ export function NoteEditor({
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>): void {
-    // Never fight the IME: while composing, Cmd/Ctrl combos belong to input.
+    // Never fight the IME: while composing, Enter and Cmd/Ctrl combos belong
+    // to input.
     if (event.nativeEvent.isComposing || event.key === 'Process') return;
+
+    // Enter in a list/quote continues the marker (1. → 2., - → -, - [ ] → - [ ]).
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      const textarea = event.currentTarget;
+      const result = continueList(value, textarea.selectionStart, textarea.selectionEnd);
+      if (result) {
+        event.preventDefault();
+        commit(result);
+      }
+      return;
+    }
+
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
 
     const key = event.key.toLowerCase();
