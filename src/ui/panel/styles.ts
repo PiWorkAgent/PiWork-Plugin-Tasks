@@ -111,11 +111,16 @@ select { cursor: pointer; }
 .row[data-done="true"] .title { color: hsl(var(--muted-foreground, 217 9% 59%)); text-decoration: line-through; }
 .row[data-open="true"] { background: hsl(var(--accent, 221 19% 17%)); border-color: hsl(var(--border, 218 14% 20%)); }
 .tick {
+  position: relative;
   flex-shrink: 0; width: 17px; height: 17px; margin-top: 2px;
   border: 1.5px solid hsl(var(--muted-foreground, 217 9% 59%)); border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
   font-size: 11px; line-height: 1; color: transparent;
 }
+/* The circle is ~16px, so near-misses land on the row underneath and open the
+   item editor instead of toggling it. This invisible halo widens the hit
+   target without moving the circle; :hover still fires for the whole halo. */
+.tick::before { content: ''; position: absolute; inset: -8px -6px; border-radius: 50%; }
 .tick[data-done="true"] { background: hsl(var(--primary, 218 100% 65%)); border-color: hsl(var(--primary, 218 100% 65%)); color: hsl(var(--primary-foreground, 0 0% 100%)); }
 .tick:hover { border-color: hsl(var(--primary, 218 100% 65%)); }
 .main { flex: 1; min-width: 0; }
