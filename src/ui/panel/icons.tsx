@@ -185,6 +185,20 @@ export function SearchIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+/** The six-dot grip: a section header is draggable, and this is its handle. */
+export function GripIcon({ size = 14 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      {[6, 12, 18].map((cy) => (
+        <g key={cy}>
+          <circle cx="9" cy={cy} r="1.35" fill="currentColor" />
+          <circle cx="15" cy={cy} r="1.35" fill="currentColor" />
+        </g>
+      ))}
+    </Svg>
+  );
+}
+
 export function PauseIcon({ size = 16 }: { size?: number }) {
   return (
     <Svg size={size}>

@@ -394,7 +394,7 @@ select { cursor: pointer; }
 .icon-btn:hover { background: hsl(var(--accent, 221 19% 17%)); color: hsl(var(--foreground, 220 21% 92%)); }
 .icon-btn svg { width: 15px; height: 15px; }
 
-.agenda-sec { margin-top: 3px; }
+.agenda-sec { margin-top: 3px; position: relative; }
 .sec-hd-row { display: flex; align-items: center; gap: 2px; }
 .sec-hd-row .sec-hd { flex: 1; min-width: 0; }
 .sec-add {
@@ -417,12 +417,29 @@ select { cursor: pointer; }
 .sec-hd:hover { color: hsl(var(--foreground, 220 21% 92%)); }
 .sec-n { margin-left: auto; font-weight: 400; opacity: .7; }
 .sec-hd svg { width: 14px; height: 14px; transition: transform .15s ease; }
+.sec-hd .sec-grip { display: inline-flex; align-items: center; opacity: .35; }
+.sec-hd:hover .sec-grip { opacity: .8; }
+.sec-hd .sec-grip svg { width: 12px; height: 12px; }
 
 .evt {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 8px; position: relative;
   padding: 6px 8px; border-radius: 7px; cursor: pointer;
 }
 .evt:hover { background: hsl(var(--accent, 221 19% 17%)); }
+
+/* ── drag to reorder on the day page ──
+   A block or row being dragged dims; the target row shows a line above or
+   below where the drop will land. None of this takes layout space. */
+.agenda-sec[data-dragging="true"], .evt[data-dragging="true"] { opacity: .42; }
+.agenda-sec[data-drop]::after, .evt[data-drop]::after {
+  content: ''; position: absolute; left: 2px; right: 2px; height: 2px;
+  background: hsl(var(--primary, 218 100% 65%)); border-radius: 2px;
+  pointer-events: none; z-index: 1;
+}
+.agenda-sec[data-drop="before"]::after, .evt[data-drop="before"]::after { top: -1px; }
+.agenda-sec[data-drop="after"]::after, .evt[data-drop="after"]::after { bottom: -1px; }
+.day-pane[data-drag-active="true"] { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.day-pane[data-drag-active="true"] * { cursor: grabbing !important; }
 .evt .tick { margin-top: 0; width: 16px; height: 16px; flex-shrink: 0; }
 .evt .task-status { margin-top: 0; width: 16px; height: 16px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
 .task-status::before {
