@@ -26,6 +26,8 @@ import {
   currentOccurrenceKey,
   completionKey,
   describeTrigger,
+  moveCompletion,
+  plainOccurrenceKey,
   type DueRun,
 } from '../core/triggers.js';
 import { emptyState, migrateState } from '../core/migrate.js';
@@ -523,6 +525,10 @@ interface SaveInput {
 /** Create or update an item. Returns the stored item. */
 function saveItem(input: SaveInput): Item {
   const existing = input.id ? state.items.find((i) => i.id === input.id) : undefined;
+  // `item` aliases `existing` and is mutated below — keep what the occurrence
+  // key was derived from before that happens.
+  const prevStart = existing?.start;
+  const prevRrule = existing?.rrule;
   const item: Item = existing ?? {
     id: newId('i'),
     title: '',
@@ -561,6 +567,19 @@ function saveItem(input: SaveInput): Item {
   if (item.rrule && item.start) {
     const aligned = alignStartToRule(item);
     if (aligned && aligned !== item.start) item.start = aligned;
+  }
+
+  // A one-off item's occurrence key follows its date (`once` ↔ start stamp).
+  // Editing the date renames the occurrence, so carry a done mark across it —
+  // otherwise dating a finished backlog to-do silently un-finishes it and its
+  // completion timestamp no longer belongs to any occurrence.
+  if (existing && !prevRrule && !item.rrule) {
+    moveCompletion(
+      item,
+      state.completedAt,
+      plainOccurrenceKey(prevStart),
+      plainOccurrenceKey(item.start),
+    );
   }
 
   return item;

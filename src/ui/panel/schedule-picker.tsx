@@ -234,23 +234,26 @@ export function DatePicker({
   value,
   onChange,
   ariaLabel = '日期',
+  placeholder = '选择日期',
   disabled = false,
   variant = 'schedule',
 }: {
+  /** `''` means no date chosen yet — the pill shows `placeholder`. */
   value: string;
   onChange: (next: string) => void;
   ariaLabel?: string;
+  placeholder?: string;
   disabled?: boolean;
   /** `field` fits a regular FieldRow; `schedule` is the pill in the time row. */
   variant?: 'schedule' | 'field';
 }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState(() => parseDay(value));
+  const [view, setView] = useState(() => (value ? parseDay(value) : new Date()));
   const root = useRef<HTMLDivElement>(null);
   usePopoverDismiss(root, open, () => setOpen(false));
 
   useEffect(() => {
-    if (open) setView(parseDay(value));
+    if (open) setView(value ? parseDay(value) : new Date());
   }, [open, value]);
 
   useEffect(() => {
@@ -261,10 +264,12 @@ export function DatePicker({
   const cells = monthCells(view);
   // Read as a calendar date, not the stored YYYY-MM-DD — the value is an
   // implementation detail and looks raw in every task/todo/note trigger.
-  const picked = parseDay(value);
-  const dateLabel = Number.isNaN(picked.getTime())
-    ? value
-    : `${formatDay(picked)} ${weekdayLabel(picked)}`;
+  const picked = value ? parseDay(value) : null;
+  const dateLabel = !picked
+    ? placeholder
+    : Number.isNaN(picked.getTime())
+      ? value
+      : `${formatDay(picked)} ${weekdayLabel(picked)}`;
 
   return (
     <div className={variant === 'field' ? 'sched-picker field-picker' : 'sched-picker'} ref={root}>

@@ -380,6 +380,35 @@ check(
   JSON.stringify(today.planned),
 );
 
+// Dating a finished undated to-do must move its done mark and timestamp to
+// the dated occurrence instead of silently un-finishing it.
+const finished = store.tasks.items.find((i) => i.title === '随手做完的小事');
+await uiRequest('item.save', {
+  id: finished.id,
+  start: '2026-10-01T00:00:00',
+  allDay: true,
+  end: null,
+});
+const datedKey = new Date('2026-10-01T00:00:00').toISOString();
+check(
+  'dating a finished undated to-do keeps it done',
+  store.tasks.items.find((i) => i.id === finished.id)?.completions.includes(datedKey),
+  JSON.stringify(store.tasks.items.find((i) => i.id === finished.id)),
+);
+check(
+  'its completion timestamp moves to the dated occurrence',
+  typeof store.tasks.completedAt[`${finished.id}|${datedKey}`] === 'string' &&
+    !(`${finished.id}|once` in store.tasks.completedAt),
+  JSON.stringify(store.tasks.completedAt),
+);
+const reached = await uiRequest('day.get', { day: '2026-10-01' });
+check(
+  'the dated day page shows it done, not planned',
+  reached.done.some((e) => e.title === '随手做完的小事') &&
+    !reached.planned.some((e) => e.title === '随手做完的小事'),
+  JSON.stringify(reached),
+);
+
 const read = await callTool('day_read', { day: '2026-09-30' });
 check('day_read returns the note it was given', /全部重写/.test(read.content?.[0]?.text ?? ''));
 

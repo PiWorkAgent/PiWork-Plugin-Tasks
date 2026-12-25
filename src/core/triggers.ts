@@ -203,12 +203,45 @@ export function isDone(item: Item, occurrenceKeyValue: string): boolean {
 }
 
 /**
+ * Occurrence key of a one-off item: the start stamp when dated, `once` when
+ * not. Recurring items have many keys; this is only for items with one.
+ */
+export function plainOccurrenceKey(start: string | undefined): string {
+  return start ? occurrenceKey(new Date(start)) : ONCE;
+}
+
+/**
+ * Carry a completion over when a one-off item's occurrence key changes.
+ *
+ * An undated to-do is keyed `once`; giving it a date (or moving a dated item to
+ * another day/time) changes its key to the new start stamp. Without moving the
+ * completion and its timestamp, the item silently comes back undone and its
+ * completion stops matching the occurrence it was done for.
+ */
+export function moveCompletion(
+  item: Pick<Item, 'id' | 'completions'>,
+  completedAt: Record<string, string>,
+  fromKey: string,
+  toKey: string,
+): boolean {
+  if (fromKey === toKey || !item.completions.includes(fromKey)) return false;
+  item.completions = Array.from(new Set(item.completions.map((k) => (k === fromKey ? toKey : k))));
+  const fromStamp = completionKey(item.id, fromKey);
+  const at = completedAt[fromStamp];
+  if (at !== undefined) {
+    completedAt[completionKey(item.id, toKey)] = at;
+    delete completedAt[fromStamp];
+  }
+  return true;
+}
+
+/**
  * The occurrence a plain done-toggle applies to: the item's own single
  * occurrence for a one-off, or the one nearest `now` for a repeating item.
  */
 export function currentOccurrenceKey(item: Item, now: Date): string {
   if (!item.start) return ONCE;
-  if (!item.rrule) return occurrenceKey(new Date(item.start));
+  if (!item.rrule) return plainOccurrenceKey(item.start);
 
   // Nearest occurrence at or before `now`; if the series starts later, that one.
   const past = expandOccurrences(item, new Date(now.getTime() - 400 * 86_400_000), now);

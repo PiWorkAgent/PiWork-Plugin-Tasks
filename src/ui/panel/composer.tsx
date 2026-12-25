@@ -609,10 +609,13 @@ export function Composer({
             <FieldRow icon={<CalendarIcon />}>
               <span className="fld-label">日期</span>
               <span className="fld-values">
+                {/* Always clickable: picking a date is itself how one leaves
+                    「无日期」, so the pill must not be disabled while it is on. */}
                 <DatePicker
-                  value={draft.date}
-                  disabled={!draft.hasDate}
-                  onChange={(next) => set('date', next)}
+                  value={draft.hasDate ? draft.date : ''}
+                  onChange={(next) =>
+                    setDraft((d) => ({ ...d, date: next, hasDate: true }))
+                  }
                 />
                 <button
                   className="chip"

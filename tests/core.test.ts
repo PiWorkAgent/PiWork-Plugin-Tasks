@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { expandOccurrences, nextOccurrence, parseRepeat, buildRRule, describeRepeat, alignStartToRule } from '../src/core/recur.js';
-import { dueRuns, runKey, nextTriggerAt, nextFireAcrossItems, currentOccurrenceKey } from '../src/core/triggers.js';
+import { dueRuns, runKey, nextTriggerAt, nextFireAcrossItems, currentOccurrenceKey, moveCompletion, plainOccurrenceKey } from '../src/core/triggers.js';
 import { parseWhen, normalizeRelative } from '../src/core/parse-when.js';
 import { toLocalIso, dayKey, dayStart, formatOffset } from '../src/core/time.js';
 import { buildDayPage, dayMark } from '../src/core/day.js';
@@ -534,6 +534,34 @@ test('an undated to-do finished today shows up on today', () => {
   // With no recorded timestamp it cannot be placed, and is dropped rather than
   // guessed onto today.
   assert.equal(buildDayPage(items, [], {}, {}, '2026-09-30').done.length, 0);
+});
+
+test('dating a finished undated to-do carries its completion to that day', () => {
+  // Completing an undated to-do keys it `once`; dating it switches the key to
+  // the start stamp. The done mark and its timestamp must follow, or the item
+  // comes back undone on the new day and vanishes from the day it was done.
+  const done = item({ id: 'a', title: '这周主要工作', completions: ['once'] });
+  const completedAt = { [completionKey('a', 'once')]: toLocalIso(at(2026, 12, 17, 10, 3)) };
+  const dated = toLocalIso(at(2026, 12, 16, 0, 0));
+  const newKey = plainOccurrenceKey(dated);
+
+  assert.equal(plainOccurrenceKey(undefined), 'once');
+  assert.equal(moveCompletion(done, completedAt, 'once', newKey), true);
+  assert.deepEqual(done.completions, [newKey]);
+  assert.equal(completedAt[completionKey('a', newKey)], toLocalIso(at(2026, 12, 17, 10, 3)));
+  assert.equal('a|once' in completedAt, false);
+
+  done.start = dated;
+  done.allDay = true;
+  const page = buildDayPage([done], [], {}, completedAt, '2026-12-16');
+  assert.deepEqual(page.done.map((e) => e.title), ['这周主要工作']);
+  assert.equal(page.planned.length, 0);
+
+  // Moving a dated one-off to another day moves the completion again.
+  const movedKey = plainOccurrenceKey(toLocalIso(at(2026, 12, 15, 0, 0)));
+  assert.equal(moveCompletion(done, completedAt, newKey, movedKey), true);
+  assert.deepEqual(done.completions, [movedKey]);
+  assert.equal('a|' + newKey in completedAt, false);
 });
 
 test('a day page lists the firings that were missed that day', () => {

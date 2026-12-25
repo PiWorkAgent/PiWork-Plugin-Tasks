@@ -8938,9 +8938,25 @@ function nextFireAcrossItems(items, now2) {
   return best;
 }
 __name(nextFireAcrossItems, "nextFireAcrossItems");
+function plainOccurrenceKey(start) {
+  return start ? occurrenceKey(new Date(start)) : ONCE;
+}
+__name(plainOccurrenceKey, "plainOccurrenceKey");
+function moveCompletion(item, completedAt, fromKey, toKey) {
+  if (fromKey === toKey || !item.completions.includes(fromKey)) return false;
+  item.completions = Array.from(new Set(item.completions.map((k) => k === fromKey ? toKey : k)));
+  const fromStamp = completionKey(item.id, fromKey);
+  const at = completedAt[fromStamp];
+  if (at !== void 0) {
+    completedAt[completionKey(item.id, toKey)] = at;
+    delete completedAt[fromStamp];
+  }
+  return true;
+}
+__name(moveCompletion, "moveCompletion");
 function currentOccurrenceKey(item, now2) {
   if (!item.start) return ONCE;
-  if (!item.rrule) return occurrenceKey(new Date(item.start));
+  if (!item.rrule) return plainOccurrenceKey(item.start);
   const past = expandOccurrences(item, new Date(now2.getTime() - 400 * 864e5), now2);
   if (past.length > 0) return past[past.length - 1].key;
   const upcoming = expandOccurrences(item, now2, new Date(now2.getTime() + 400 * 864e5));
@@ -9470,6 +9486,8 @@ function newTrigger(action, offsetMinutes) {
 __name(newTrigger, "newTrigger");
 function saveItem(input) {
   const existing = input.id ? state.items.find((i) => i.id === input.id) : void 0;
+  const prevStart = existing?.start;
+  const prevRrule = existing?.rrule;
   const item = existing ?? {
     id: newId("i"),
     title: "",
@@ -9497,6 +9515,14 @@ function saveItem(input) {
   if (item.rrule && item.start) {
     const aligned = alignStartToRule(item);
     if (aligned && aligned !== item.start) item.start = aligned;
+  }
+  if (existing && !prevRrule && !item.rrule) {
+    moveCompletion(
+      item,
+      state.completedAt,
+      plainOccurrenceKey(prevStart),
+      plainOccurrenceKey(item.start)
+    );
   }
   return item;
 }
