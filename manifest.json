@@ -19,7 +19,8 @@
         "title": "日程本",
         "icon": "calendar",
         "entry": "./ui-dist/panel/index.html",
-        "keepAlive": "lru"
+        "keepAlive": "lru",
+        "description": "待办、日程与每日笔记；任务到点可让 AI 按详情执行"
       }
     ],
     "tools": [
